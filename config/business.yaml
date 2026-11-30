@@ -1,0 +1,29 @@
+# Всё про бизнес настраивается тут. Данные выдуманные, для примера.
+
+business_name: Барбершоп «Рядом»
+address: ул. Примерная, 12
+phone: +7 900 000-00-01
+map_url: https://yandex.ru/maps/?text=ул.%20Примерная%2012
+about: Мужские стрижки, борода и уход. Чай или кофе пока ждёте)
+
+rules:
+  slot_step: 30       # шаг записи в минутах
+  days_ahead: 14      # на сколько дней вперёд можно записаться
+
+services:
+  - {id: haircut, title: Мужская стрижка, price: 1500, duration: 60}
+  - {id: beard, title: Оформление бороды, price: 900, duration: 30}
+  - {id: combo, title: Стрижка + борода, price: 2200, duration: 90}
+  - {id: kids, title: Детская стрижка, price: 1000, duration: 30}
+
+masters:
+  - id: barber_artem
+    name: Артём
+    schedule: {mon: "10:00-20:00", tue: "10:00-20:00", wed: "10:00-20:00", thu: "10:00-20:00",
+               fri: "10:00-20:00", sat: "11:00-18:00", sun: off}
+    break: "14:00-15:00"
+  - id: barber_denis
+    name: Денис
+    schedule: {mon: off, tue: "12:00-21:00", wed: "12:00-21:00", thu: "12:00-21:00",
+               fri: "12:00-21:00", sat: "10:00-19:00", sun: "11:00-17:00"}
+    break: "16:00-16:30"

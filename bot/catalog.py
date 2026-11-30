@@ -1,0 +1,78 @@
+"""Всё про бизнес (услуги, мастера, графики) лежит в yaml, тут только загрузка."""
+import re
+from datetime import time
+from pathlib import Path
+
+import yaml
+from pydantic import BaseModel, Field, field_validator
+
+DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+OFF_VALUES = {"", "off", "выходной", "-"}
+
+
+def parse_range(value: str) -> tuple[time, time]:
+    m = re.fullmatch(r"\s*(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})\s*", value)
+    if not m:
+        raise ValueError(f"не понял интервал '{value}', нужно вида 10:00-20:00")
+    h1, m1, h2, m2 = map(int, m.groups())
+    start, end = time(h1, m1), time(h2, m2)
+    if start >= end:
+        raise ValueError(f"в интервале '{value}' начало позже конца")
+    return start, end
+
+
+class Service(BaseModel):
+    id: str
+    title: str
+    price: int
+    duration: int
+
+
+class Master(BaseModel):
+    id: str
+    name: str
+    about: str = ""
+    schedule: dict[str, str | None]
+    break_time: str | None = Field(None, alias="break")
+
+    @field_validator("schedule", mode="before")
+    @classmethod
+    def _off_to_none(cls, v):
+        # yaml превращает голое off в False, считаем это выходным
+        if isinstance(v, dict):
+            return {k: (None if val is False else val) for k, val in v.items()}
+        return v
+
+    def hours(self, weekday: int) -> tuple[time, time] | None:
+        value = self.schedule.get(DAYS[weekday])
+        if value is None or str(value).strip().lower() in OFF_VALUES:
+            return None
+        return parse_range(str(value))
+
+
+class Rules(BaseModel):
+    slot_step: int = 30
+    days_ahead: int = 14
+
+
+class Catalog(BaseModel):
+    business_name: str = "Запись"
+    address: str = ""
+    phone: str = ""
+    map_url: str = ""
+    about: str = ""
+    rules: Rules = Rules()
+    services: list[Service]
+    masters: list[Master]
+
+    def service(self, service_id: str) -> Service | None:
+        return next((s for s in self.services if s.id == service_id), None)
+
+    def master(self, master_id: str) -> Master | None:
+        return next((m for m in self.masters if m.id == master_id), None)
+
+
+def load_catalog(path: str | Path) -> Catalog:
+    with open(path, encoding="utf-8") as f:
+        data = yaml.safe_load(f)
+    return Catalog.model_validate(data)

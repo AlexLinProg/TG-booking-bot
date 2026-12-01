@@ -1,10 +1,10 @@
-from datetime import date
+from datetime import date, datetime
 
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from bot.catalog import Catalog
-from bot.keyboards.callbacks import NOOP, BackCb, DayCb, MasterCb, SvcCb
+from bot.keyboards.callbacks import NOOP, BackCb, DayCb, MasterCb, SvcCb, TimeCb
 from bot.texts import duration, price
 from bot.timeutil import fmt_day
 
@@ -39,4 +39,13 @@ def days_kb(days: list[tuple[date, bool]]) -> InlineKeyboardMarkup:
             b.button(text=f"{fmt_day(day)} ✖", callback_data=NOOP)
     b.adjust(3)
     _back(b, "masters")
+    return b.as_markup()
+
+
+def times_kb(slots: list[datetime]) -> InlineKeyboardMarkup:
+    b = InlineKeyboardBuilder()
+    for t in slots:
+        b.button(text=t.strftime("%H:%M"), callback_data=TimeCb(t=t.strftime("%H%M")))
+    b.adjust(4)
+    _back(b, "days")
     return b.as_markup()

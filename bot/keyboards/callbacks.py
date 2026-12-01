@@ -17,3 +17,7 @@ class BackCb(CallbackData, prefix="back"):
 
 class DayCb(CallbackData, prefix="day"):
     d: str  # YYYYMMDD
+
+
+class TimeCb(CallbackData, prefix="tm"):
+    t: str  # HHMM

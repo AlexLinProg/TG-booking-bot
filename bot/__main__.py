@@ -8,7 +8,7 @@ from aiogram.enums import ParseMode
 from dotenv import load_dotenv
 
 from bot.catalog import load_catalog
-from bot.handlers import common
+from bot.handlers import booking, common
 
 
 async def main() -> None:
@@ -16,7 +16,7 @@ async def main() -> None:
     bot = Bot(os.environ["BOT_TOKEN"], default=DefaultBotProperties(parse_mode=ParseMode.HTML))
     dp = Dispatcher()
     dp["catalog"] = load_catalog(os.getenv("CATALOG_PATH", "config/business.yaml"))
-    dp.include_router(common.router)
+    dp.include_routers(common.router, booking.router)
     await dp.start_polling(bot)
 
 

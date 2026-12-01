@@ -49,6 +49,9 @@ class Master(BaseModel):
             return None
         return parse_range(str(value))
 
+    def break_range(self) -> tuple[time, time] | None:
+        return parse_range(self.break_time) if self.break_time else None
+
 
 class Rules(BaseModel):
     slot_step: int = 30

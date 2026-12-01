@@ -1,6 +1,7 @@
 import asyncio
 import logging
 import os
+from zoneinfo import ZoneInfo
 
 from aiogram import Bot, Dispatcher
 from aiogram.client.default import DefaultBotProperties
@@ -15,6 +16,7 @@ async def main() -> None:
     load_dotenv()
     bot = Bot(os.environ["BOT_TOKEN"], default=DefaultBotProperties(parse_mode=ParseMode.HTML))
     dp = Dispatcher()
+    dp["tz"] = ZoneInfo(os.getenv("TZ", "Europe/Moscow"))
     dp["catalog"] = load_catalog(os.getenv("CATALOG_PATH", "config/business.yaml"))
     dp.include_routers(common.router, booking.router)
     await dp.start_polling(bot)

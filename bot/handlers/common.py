@@ -1,9 +1,10 @@
 from aiogram import F, Router
 from aiogram.filters import Command, CommandStart
-from aiogram.types import Message
+from aiogram.types import CallbackQuery, Message
 
 from bot import texts
 from bot.catalog import Catalog
+from bot.keyboards.callbacks import NOOP
 from bot.keyboards.common import main_menu
 
 router = Router(name="common")
@@ -27,3 +28,8 @@ async def show_prices(message: Message, catalog: Catalog):
 @router.message(Command("about"))
 async def show_about(message: Message, catalog: Catalog):
     await message.answer(texts.about_text(catalog), disable_web_page_preview=True)
+
+
+@router.callback_query(F.data == NOOP)
+async def noop(callback: CallbackQuery):
+    await callback.answer("Этот день недоступен, выберите другой")

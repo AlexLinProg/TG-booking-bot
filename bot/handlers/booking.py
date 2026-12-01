@@ -1,4 +1,6 @@
+from datetime import datetime, timedelta
 from html import escape
+from zoneinfo import ZoneInfo
 
 from aiogram import F, Router
 from aiogram.filters import Command
@@ -9,7 +11,8 @@ from aiogram.types import CallbackQuery, Message
 from bot import texts
 from bot.catalog import Catalog, Service
 from bot.keyboards import booking as kb
-from bot.keyboards.callbacks import BackCb, MasterCb, SvcCb
+from bot.keyboards.callbacks import BackCb, DayCb, MasterCb, SvcCb
+from bot.timeutil import fmt_day
 
 router = Router(name="booking")
 
@@ -48,18 +51,42 @@ async def pick_service(callback: CallbackQuery, callback_data: SvcCb, state: FSM
 
 
 @router.callback_query(MasterCb.filter())
-async def pick_master(callback: CallbackQuery, callback_data: MasterCb, state: FSMContext, catalog: Catalog):
+async def pick_master(callback: CallbackQuery, callback_data: MasterCb, state: FSMContext, catalog: Catalog,
+                      tz: ZoneInfo):
     service = _service(await state.get_data(), catalog)
     master = catalog.master(callback_data.id)
     if not service or not master:
         return await callback.answer(STALE, show_alert=True)
     await state.update_data(master=master.id)
-    # дальше будет выбор дня и времени
-    await _edit(callback, f"{escape(service.title)} у мастера {escape(master.name)}. Скоро тут будет выбор времени")
+    await _show_days(callback, state, catalog, tz)
+
+
+async def _show_days(callback: CallbackQuery, state: FSMContext, catalog: Catalog, tz: ZoneInfo):
+    data = await state.get_data()
+    service, master = _service(data, catalog), catalog.master(data.get("master", ""))
+    today = datetime.now(tz).date()
+    days = [today + timedelta(days=i) for i in range(catalog.rules.days_ahead)]
+    await _edit(callback, f"{escape(service.title)} · мастер: {escape(master.name)}\nВыберите день (✖ выходной):",
+                kb.days_kb([(d, master.hours(d.weekday()) is not None) for d in days]))
+
+
+@router.callback_query(DayCb.filter())
+async def pick_day(callback: CallbackQuery, callback_data: DayCb, state: FSMContext, catalog: Catalog):
+    data = await state.get_data()
+    if not _service(data, catalog):
+        return await callback.answer(STALE, show_alert=True)
+    await state.update_data(day=callback_data.d)
+    day = datetime.strptime(callback_data.d, "%Y%m%d").date()
+    # тут будет выбор времени
+    await _edit(callback, f"Вы выбрали {fmt_day(day)}, время скоро добавлю")
 
 
 @router.callback_query(BackCb.filter())
-async def go_back(callback: CallbackQuery, callback_data: BackCb, catalog: Catalog):
+async def go_back(callback: CallbackQuery, callback_data: BackCb, state: FSMContext, catalog: Catalog):
     if callback_data.to == "services":
         return await _edit(callback, "Выберите услугу:", kb.services_kb(catalog))
+    service = _service(await state.get_data(), catalog)
+    if callback_data.to == "masters" and service:
+        return await _edit(callback, f"<b>{escape(service.title)}</b>, {texts.price(service.price)}\n"
+                                     f"К кому записать?", kb.masters_kb(catalog))
     await callback.answer()

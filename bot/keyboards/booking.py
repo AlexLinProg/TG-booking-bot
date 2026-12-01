@@ -1,9 +1,12 @@
+from datetime import date
+
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from bot.catalog import Catalog
-from bot.keyboards.callbacks import BackCb, MasterCb, SvcCb
+from bot.keyboards.callbacks import NOOP, BackCb, DayCb, MasterCb, SvcCb
 from bot.texts import duration, price
+from bot.timeutil import fmt_day
 
 
 def _back(builder: InlineKeyboardBuilder, to: str, text: str = "« Назад") -> None:
@@ -24,4 +27,16 @@ def masters_kb(catalog: Catalog) -> InlineKeyboardMarkup:
         b.button(text=m.name, callback_data=MasterCb(id=m.id))
     b.adjust(1)
     _back(b, "services")
+    return b.as_markup()
+
+
+def days_kb(days: list[tuple[date, bool]]) -> InlineKeyboardMarkup:
+    b = InlineKeyboardBuilder()
+    for day, working in days:
+        if working:
+            b.button(text=fmt_day(day), callback_data=DayCb(d=day.strftime("%Y%m%d")))
+        else:
+            b.button(text=f"{fmt_day(day)} ✖", callback_data=NOOP)
+    b.adjust(3)
+    _back(b, "masters")
     return b.as_markup()

@@ -1,5 +1,7 @@
 from aiogram.filters.callback_data import CallbackData
 
+NOOP = "noop"
+
 
 class SvcCb(CallbackData, prefix="svc"):
     id: str
@@ -11,3 +13,7 @@ class MasterCb(CallbackData, prefix="mst"):
 
 class BackCb(CallbackData, prefix="back"):
     to: str
+
+
+class DayCb(CallbackData, prefix="day"):
+    d: str  # YYYYMMDD

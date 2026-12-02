@@ -1,5 +1,6 @@
 from aiogram import F, Router
-from aiogram.filters import Command, CommandStart
+from aiogram.filters import Command, CommandStart, StateFilter
+from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
 from bot import texts
@@ -11,11 +12,19 @@ router = Router(name="common")
 
 
 @router.message(CommandStart())
-async def cmd_start(message: Message, catalog: Catalog):
+async def cmd_start(message: Message, state: FSMContext, catalog: Catalog):
+    await state.clear()
     await message.answer(
         f"Здравствуйте! Это бот записи «{catalog.business_name}».\n"
         "Здесь можно выбрать услугу, мастера и свободное время, посмотреть цены и контакты.",
         reply_markup=main_menu())
+
+
+@router.message(StateFilter("*"), F.text == texts.BTN_CANCEL)
+@router.message(StateFilter("*"), Command("cancel"))
+async def cancel_any(message: Message, state: FSMContext):
+    await state.clear()
+    await message.answer("Хорошо, отменил. Если что, я тут)", reply_markup=main_menu())
 
 
 @router.message(F.text == texts.BTN_PRICES)

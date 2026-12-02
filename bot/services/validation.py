@@ -1,0 +1,26 @@
+import re
+
+NAME_RE = re.compile(r"^[A-Za-zА-Яа-яЁё][A-Za-zА-Яа-яЁё\s\-']{1,49}$")
+
+
+def normalize_phone(raw: str) -> str | None:
+    """Приводит телефон к виду +7XXXXXXXXXX. Если не похоже на телефон, возвращает None."""
+    if not raw:
+        return None
+    raw = raw.strip()
+    if re.search(r"[^\d\s()+\-.]", raw):
+        return None
+    plus = raw.startswith("+")
+    digits = re.sub(r"\D", "", raw)
+    if len(digits) == 11 and digits[0] in "78" and not (plus and digits[0] == "8"):
+        return "+7" + digits[1:]
+    if len(digits) == 10 and digits[0] == "9" and not plus:
+        return "+7" + digits
+    if plus and 10 <= len(digits) <= 15:
+        return "+" + digits
+    return None
+
+
+def validate_name(raw: str) -> str | None:
+    name = " ".join((raw or "").split())
+    return name if NAME_RE.match(name) else None

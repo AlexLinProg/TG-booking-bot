@@ -12,7 +12,9 @@ from bot import texts
 from bot.catalog import Catalog, Service
 from bot.keyboards import booking as kb
 from bot.keyboards.callbacks import BackCb, DayCb, MasterCb, SvcCb, TimeCb
+from bot.keyboards.common import cancel_kb, main_menu, phone_kb
 from bot.services.slots import booking_days, master_day_slots
+from bot.services.validation import normalize_phone, validate_name
 from bot.timeutil import fmt_day, fmt_dt
 
 router = Router(name="booking")
@@ -22,6 +24,8 @@ STALE = "Кнопка устарела, нажмите «Записаться» 
 
 class BookingForm(StatesGroup):
     choosing = State()
+    name = State()
+    phone = State()
 
 
 def _service(data: dict, catalog: Catalog) -> Service | None:
@@ -100,8 +104,9 @@ async def pick_time(callback: CallbackQuery, callback_data: TimeCb, state: FSMCo
         return await callback.answer(STALE, show_alert=True)
     start = datetime.strptime(data["day"] + callback_data.t, "%Y%m%d%H%M").replace(tzinfo=tz)
     await state.update_data(time=callback_data.t)
-    # анкету добавлю следующим шагом
-    await _edit(callback, f"{escape(service.title)}, {fmt_dt(start)}. Записал (пока что только на словах)")
+    await callback.message.edit_text(f"{escape(service.title)}, {fmt_dt(start)}")
+    await callback.answer()
+    await _ask_name(callback.message, state, callback.from_user.first_name)
 
 
 @router.callback_query(BackCb.filter())
@@ -116,3 +121,47 @@ async def go_back(callback: CallbackQuery, callback_data: BackCb, state: FSMCont
     if callback_data.to == "days" and service:
         return await _show_days(callback, state, catalog, tz)
     await callback.answer()
+
+
+# --- анкета ------------------------------------------------------------------------------
+
+async def _ask_name(message: Message, state: FSMContext, suggestion: str | None):
+    await state.set_state(BookingForm.name)
+    hint = suggestion if suggestion and validate_name(suggestion) else None
+    await message.answer("Как к вам обращаться? Напишите имя" + (" или нажмите кнопку" if hint else ""),
+                         reply_markup=cancel_kb(hint))
+
+
+@router.message(BookingForm.name, F.text)
+async def got_name(message: Message, state: FSMContext):
+    name = validate_name(message.text)
+    if not name:
+        return await message.answer("Имя должно быть буквами, от 2 до 50 символов. Попробуйте ещё раз")
+    await state.update_data(name=name)
+    await state.set_state(BookingForm.phone)
+    await message.answer("Телефон для связи: нажмите кнопку ниже или напишите номер, например +7 (XXX) XXX-XX-XX",
+                         reply_markup=phone_kb())
+
+
+@router.message(BookingForm.phone, F.contact)
+async def got_contact(message: Message, state: FSMContext):
+    raw = message.contact.phone_number
+    phone = normalize_phone(raw if raw.startswith("+") else "+" + raw)
+    if not phone:
+        return await message.answer("Не смог разобрать номер из контакта, напишите его вручную")
+    await _phone_ok(message, state, phone)
+
+
+@router.message(BookingForm.phone, F.text)
+async def got_phone_text(message: Message, state: FSMContext):
+    phone = normalize_phone(message.text)
+    if not phone:
+        return await message.answer("Не похоже на номер телефона. Пример: +7 (XXX) XXX-XX-XX или 8XXXXXXXXXX")
+    await _phone_ok(message, state, phone)
+
+
+async def _phone_ok(message: Message, state: FSMContext, phone: str):
+    data = await state.get_data()
+    await state.clear()
+    # TODO: сохранять в базу
+    await message.answer(f"Записал: {escape(data['name'])}, {phone}", reply_markup=main_menu())

@@ -83,10 +83,7 @@ async def _show_times(callback: CallbackQuery, state: FSMContext, catalog: Catal
     data = await state.get_data()
     service, master = _service(data, catalog), catalog.master(data.get("master", ""))
     day = datetime.strptime(data["day"], "%Y%m%d").date()
-    slots = master_day_slots(master, day, service.duration, catalog.rules.slot_step, tz, datetime.now(tz))
-    if not slots:
-        return await _edit(callback, f"На {fmt_day(day)} свободного времени уже нет, выберите другой день",
-                           kb.times_kb([]))
+    slots = master_day_slots(master, day, service.duration, catalog.rules.slot_step, tz)
     await _edit(callback, f"{escape(service.title)} · {fmt_day(day)}\nМастер: {escape(master.name)}\n"
                           f"Свободное время:", kb.times_kb(slots))
 

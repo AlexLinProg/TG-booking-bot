@@ -21,3 +21,7 @@ class DayCb(CallbackData, prefix="day"):
 
 class TimeCb(CallbackData, prefix="tm"):
     t: str  # HHMM
+
+
+class SummaryCb(CallbackData, prefix="sum"):
+    action: str  # ok / edit / cancel / time / form / show

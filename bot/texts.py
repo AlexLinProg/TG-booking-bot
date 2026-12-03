@@ -7,6 +7,7 @@ BTN_MY = "Мои записи"
 BTN_PRICES = "Цены"
 BTN_ABOUT = "О нас"
 BTN_CANCEL = "Отмена"
+BTN_SKIP = "Пропустить"
 
 
 def price(value: int) -> str:

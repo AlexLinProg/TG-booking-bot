@@ -41,4 +41,4 @@ async def show_about(message: Message, catalog: Catalog):
 
 @router.callback_query(F.data == NOOP)
 async def noop(callback: CallbackQuery):
-    await callback.answer("Этот день недоступен, выберите другой")
+    await callback.answer("Это время недоступно, выберите другое")

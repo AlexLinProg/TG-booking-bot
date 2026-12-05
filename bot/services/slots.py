@@ -1,4 +1,5 @@
 """Расчёт окошек. Чистые функции без базы, чтобы было легко тестировать."""
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -6,6 +7,12 @@ from bot.catalog import Master
 
 
 Interval = tuple[datetime, datetime]
+
+
+@dataclass(frozen=True)
+class Slot:
+    start: datetime
+    free: bool
 
 
 def overlaps(a_start: datetime, a_end: datetime, b_start: datetime, b_end: datetime) -> bool:
@@ -27,22 +34,25 @@ def break_bounds(master: Master, day: date, tz: ZoneInfo) -> Interval | None:
 
 
 def master_day_slots(master: Master, day: date, duration: int, step: int, busy: list[Interval],
-                     tz: ZoneInfo, now: datetime | None = None) -> list[datetime]:
-    """Все свободные времена начала, куда услуга влезает целиком: в смену, мимо перерыва и чужих записей."""
+                     tz: ZoneInfo, now: datetime | None = None) -> list[Slot]:
+    """Все времена начала, куда услуга влезает целиком: в смену и мимо перерыва.
+
+    Занятое (чужие записи) остаётся в списке с free=False, клиент его видит, но не нажмёт.
+    """
     shift = shift_bounds(master, day, tz)
     if not shift:
         return []
     brk = break_bounds(master, day, tz)
     busy = [(b0.astimezone(tz), b1.astimezone(tz)) for b0, b1 in busy]
     length, step_td = timedelta(minutes=duration), timedelta(minutes=step)
+
     slots = []
     t = shift[0]
     while t + length <= shift[1]:
         end = t + length
-        skip = (brk and overlaps(t, end, *brk)) or (now is not None and t <= now) \
-            or any(overlaps(t, end, b0, b1) for b0, b1 in busy)
+        skip = (brk and overlaps(t, end, *brk)) or (now is not None and t <= now)
         if not skip:
-            slots.append(t)
+            slots.append(Slot(t, not any(overlaps(t, end, b0, b1) for b0, b1 in busy)))
         t += step_td
     return slots
 

@@ -14,7 +14,6 @@ from bot.keyboards import booking as kb
 from bot.keyboards.callbacks import BackCb, DayCb, MasterCb, SummaryCb, SvcCb, TimeCb
 from bot.keyboards.common import cancel_kb, main_menu, phone_kb
 from bot.services.booking import BookingService, SlotTaken
-from bot.services.slots import booking_days
 from bot.services.validation import normalize_phone, validate_name
 from bot.timeutil import fmt_day, fmt_dt
 
@@ -82,9 +81,9 @@ async def pick_master(callback: CallbackQuery, callback_data: MasterCb, state: F
 
 async def _show_days(callback: CallbackQuery, state: FSMContext, catalog: Catalog, svc: BookingService):
     service, master = _ctx(await state.get_data(), catalog)
-    days = booking_days(svc.now().date(), catalog.rules.days_ahead)
-    await _edit(callback, f"{escape(service.title)} · мастер: {escape(master.name)}\nВыберите день (✖ выходной):",
-                kb.days_kb([(d, master.hours(d.weekday()) is not None) for d in days]))
+    days = await svc.days_overview(service, master)
+    await _edit(callback, f"{escape(service.title)} · мастер: {escape(master.name)}\n"
+                          f"Выберите день (✖ выходной или всё занято):", kb.days_kb(days))
 
 
 @router.callback_query(DayCb.filter())
@@ -102,10 +101,10 @@ async def _show_times(callback: CallbackQuery, state: FSMContext, catalog: Catal
     service, master = _ctx(data, catalog)
     day = _day(data)
     slots = await svc.day_slots(service, master, day)
-    if not slots:
+    if not any(s.free for s in slots):
         note += "\nНа этот день свободного времени уже нет, выберите другой."
     text = (f"{note}\n" if note else "") + (
-        f"{escape(service.title)} · {fmt_day(day)}\nМастер: {escape(master.name)}\nСвободное время:")
+        f"{escape(service.title)} · {fmt_day(day)}\nМастер: {escape(master.name)}\nСвободное время (✖ занято):")
     await _edit(callback, text.strip(), kb.times_kb(slots))
 
 
@@ -117,7 +116,8 @@ async def pick_time(callback: CallbackQuery, callback_data: TimeCb, state: FSMCo
     if not master or "day" not in data:
         return await callback.answer(STALE, show_alert=True)
     start = datetime.strptime(data["day"] + callback_data.t, "%Y%m%d%H%M").replace(tzinfo=svc.tz)
-    if start not in await svc.day_slots(service, master, start.date()):
+    slots = await svc.day_slots(service, master, start.date())
+    if not any(s.start == start and s.free for s in slots):
         await callback.answer("Это время только что заняли, выберите другое", show_alert=True)
         return await _show_times(callback, state, catalog, svc)
     await state.update_data(time=callback_data.t)

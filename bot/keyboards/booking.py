@@ -1,10 +1,10 @@
-from datetime import date, datetime
-
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from bot.catalog import Catalog
 from bot.keyboards.callbacks import NOOP, BackCb, DayCb, MasterCb, SummaryCb, SvcCb, TimeCb
+from bot.services.booking import DayInfo
+from bot.services.slots import Slot
 from bot.texts import duration, price
 from bot.timeutil import fmt_day
 
@@ -30,22 +30,28 @@ def masters_kb(catalog: Catalog) -> InlineKeyboardMarkup:
     return b.as_markup()
 
 
-def days_kb(days: list[tuple[date, bool]]) -> InlineKeyboardMarkup:
+def days_kb(days: list[DayInfo]) -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
-    for day, working in days:
-        if working:
-            b.button(text=fmt_day(day), callback_data=DayCb(d=day.strftime("%Y%m%d")))
+    for info in days:
+        label = fmt_day(info.day)
+        if info.state == "free":
+            b.button(text=label, callback_data=DayCb(d=info.day.strftime("%Y%m%d")))
         else:
-            b.button(text=f"{fmt_day(day)} ✖", callback_data=NOOP)
+            b.button(text=f"{label} ✖", callback_data=NOOP)
     b.adjust(3)
     _back(b, "masters")
     return b.as_markup()
 
 
-def times_kb(slots: list[datetime]) -> InlineKeyboardMarkup:
+def times_kb(slots: list[Slot]) -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
-    for t in slots:
-        b.button(text=t.strftime("%H:%M"), callback_data=TimeCb(t=t.strftime("%H%M")))
+    for s in slots:
+        label = s.start.strftime("%H:%M")
+        if s.free:
+            b.button(text=label, callback_data=TimeCb(t=s.start.strftime("%H%M")))
+        else:
+            # занятое видно, но нажать нельзя
+            b.button(text=f"✖ {label}", callback_data=NOOP)
     b.adjust(4)
     _back(b, "days")
     return b.as_markup()

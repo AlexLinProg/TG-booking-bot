@@ -1,3 +1,4 @@
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -16,6 +17,12 @@ class BookingError(Exception):
 
 class SlotTaken(BookingError):
     pass
+
+
+@dataclass
+class DayInfo:
+    day: date
+    state: str  # off / full / free
 
 
 class BookingService:
@@ -41,10 +48,23 @@ class BookingService:
             Booking.master_id == master_id, Booking.status.in_(ACTIVE), Booking.start_at < e, Booking.end_at > s)
         return [(from_db(b0, self.tz), from_db(b1, self.tz)) for b0, b1 in (await session.execute(q)).all()]
 
-    async def day_slots(self, service: Service, master: Master, day: date) -> list[datetime]:
+    async def day_slots(self, service: Service, master: Master, day: date) -> list[sl.Slot]:
         async with self.sm() as session:
             busy = await self._busy(session, master.id, *self.day_range(day))
         return sl.master_day_slots(master, day, service.duration, self.step, busy, self.tz, self.now())
+
+    async def days_overview(self, service: Service, master: Master) -> list[DayInfo]:
+        days = sl.booking_days(self.now().date(), self.catalog.rules.days_ahead)
+        async with self.sm() as session:
+            busy = await self._busy(session, master.id, self.day_range(days[0])[0], self.day_range(days[-1])[1])
+        now, out = self.now(), []
+        for day in days:
+            if not master.hours(day.weekday()):
+                out.append(DayInfo(day, "off"))
+                continue
+            slots = sl.master_day_slots(master, day, service.duration, self.step, busy, self.tz, now)
+            out.append(DayInfo(day, "free" if any(s.free for s in slots) else "full"))
+        return out
 
     async def book(self, *, user_id: int, username: str | None, service: Service, master: Master,
                    start: datetime, client_name: str, phone: str, comment: str | None = None) -> Booking:

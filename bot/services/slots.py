@@ -26,18 +26,21 @@ def break_bounds(master: Master, day: date, tz: ZoneInfo) -> Interval | None:
     return datetime.combine(day, brk[0], tzinfo=tz), datetime.combine(day, brk[1], tzinfo=tz)
 
 
-def master_day_slots(master: Master, day: date, duration: int, step: int, tz: ZoneInfo,
-                     now: datetime | None = None) -> list[datetime]:
-    """Все времена начала, куда услуга влезает целиком: в смену и мимо перерыва."""
+def master_day_slots(master: Master, day: date, duration: int, step: int, busy: list[Interval],
+                     tz: ZoneInfo, now: datetime | None = None) -> list[datetime]:
+    """Все свободные времена начала, куда услуга влезает целиком: в смену, мимо перерыва и чужих записей."""
     shift = shift_bounds(master, day, tz)
     if not shift:
         return []
     brk = break_bounds(master, day, tz)
+    busy = [(b0.astimezone(tz), b1.astimezone(tz)) for b0, b1 in busy]
     length, step_td = timedelta(minutes=duration), timedelta(minutes=step)
     slots = []
     t = shift[0]
     while t + length <= shift[1]:
-        skip = (brk and overlaps(t, t + length, *brk)) or (now is not None and t <= now)
+        end = t + length
+        skip = (brk and overlaps(t, end, *brk)) or (now is not None and t <= now) \
+            or any(overlaps(t, end, b0, b1) for b0, b1 in busy)
         if not skip:
             slots.append(t)
         t += step_td

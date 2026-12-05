@@ -1,0 +1,60 @@
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from bot.catalog import Catalog, Master, Service
+from bot.db import ACTIVE, Booking, Status
+from bot.services import slots as sl
+from bot.timeutil import from_db, to_db, utcnow
+
+
+class BookingError(Exception):
+    pass
+
+
+class SlotTaken(BookingError):
+    pass
+
+
+class BookingService:
+    def __init__(self, sessionmaker: async_sessionmaker, catalog: Catalog, tz: ZoneInfo):
+        self.sm = sessionmaker
+        self.catalog = catalog
+        self.tz = tz
+
+    @property
+    def step(self) -> int:
+        return self.catalog.rules.slot_step
+
+    def now(self) -> datetime:
+        return from_db(utcnow(), self.tz)
+
+    def day_range(self, day: date) -> tuple[datetime, datetime]:
+        start = datetime.combine(day, datetime.min.time(), tzinfo=self.tz)
+        return start, start + timedelta(days=1)
+
+    async def _busy(self, session: AsyncSession, master_id: str, start: datetime, end: datetime) -> list[sl.Interval]:
+        s, e = to_db(start), to_db(end)
+        q = select(Booking.start_at, Booking.end_at).where(
+            Booking.master_id == master_id, Booking.status.in_(ACTIVE), Booking.start_at < e, Booking.end_at > s)
+        return [(from_db(b0, self.tz), from_db(b1, self.tz)) for b0, b1 in (await session.execute(q)).all()]
+
+    async def day_slots(self, service: Service, master: Master, day: date) -> list[datetime]:
+        async with self.sm() as session:
+            busy = await self._busy(session, master.id, *self.day_range(day))
+        return sl.master_day_slots(master, day, service.duration, self.step, busy, self.tz, self.now())
+
+    async def book(self, *, user_id: int, username: str | None, service: Service, master: Master,
+                   start: datetime, client_name: str, phone: str, comment: str | None = None) -> Booking:
+        start = start.astimezone(self.tz)
+        end = start + timedelta(minutes=service.duration)
+        async with self.sm() as session, session.begin():
+            if await self._busy(session, master.id, start, end):
+                raise SlotTaken("время уже занято")
+            booking = Booking(user_id=user_id, username=username, service_id=service.id, master_id=master.id,
+                              start_at=to_db(start), end_at=to_db(end), price=service.price,
+                              status=Status.PENDING, client_name=client_name, phone=phone, comment=comment)
+            session.add(booking)
+        return booking

@@ -1,7 +1,7 @@
 from datetime import datetime
 from enum import StrEnum
 
-from sqlalchemy import BigInteger, DateTime, Integer, String, Text
+from sqlalchemy import BigInteger, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 from bot.timeutil import utcnow
@@ -41,3 +41,14 @@ class Booking(Base):
     @property
     def is_active(self) -> bool:
         return self.status in ACTIVE
+
+
+class SlotLock(Base):
+    """Занятые 5-минутки мастера. Уникальность не даст двум записям пересечься даже при гонке."""
+    __tablename__ = "slot_locks"
+    __table_args__ = (UniqueConstraint("master_id", "slot_start", name="uq_master_slot"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    master_id: Mapped[str] = mapped_column(String(64))
+    slot_start: Mapped[datetime] = mapped_column(DateTime)
+    booking_id: Mapped[int] = mapped_column(ForeignKey("bookings.id", ondelete="CASCADE"), index=True)

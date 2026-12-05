@@ -8,6 +8,8 @@ from pydantic import BaseModel, Field, field_validator
 
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 OFF_VALUES = {"", "off", "выходной", "-"}
+# всё время в конфиге кратно 5 минутам, на этом держится защита от двойной записи (см. services/booking.py)
+GRID_MIN = 5
 
 
 def parse_range(value: str) -> tuple[time, time]:
@@ -18,6 +20,8 @@ def parse_range(value: str) -> tuple[time, time]:
     start, end = time(h1, m1), time(h2, m2)
     if start >= end:
         raise ValueError(f"в интервале '{value}' начало позже конца")
+    if m1 % GRID_MIN or m2 % GRID_MIN:
+        raise ValueError(f"минуты в '{value}' должны быть кратны {GRID_MIN}")
     return start, end
 
 
@@ -26,6 +30,13 @@ class Service(BaseModel):
     title: str
     price: int
     duration: int
+
+    @field_validator("duration")
+    @classmethod
+    def _check_duration(cls, v):
+        if v <= 0 or v % GRID_MIN:
+            raise ValueError(f"длительность должна быть больше нуля и кратна {GRID_MIN} минутам")
+        return v
 
 
 class Master(BaseModel):
@@ -43,6 +54,23 @@ class Master(BaseModel):
             return {k: (None if val is False else val) for k, val in v.items()}
         return v
 
+    @field_validator("schedule")
+    @classmethod
+    def _check_schedule(cls, v):
+        for day, value in v.items():
+            if day not in DAYS:
+                raise ValueError(f"неизвестный день '{day}', нужно одно из {', '.join(DAYS)}")
+            if value is not None and str(value).strip().lower() not in OFF_VALUES:
+                parse_range(str(value))
+        return v
+
+    @field_validator("break_time")
+    @classmethod
+    def _check_break(cls, v):
+        if v:
+            parse_range(v)
+        return v
+
     def hours(self, weekday: int) -> tuple[time, time] | None:
         value = self.schedule.get(DAYS[weekday])
         if value is None or str(value).strip().lower() in OFF_VALUES:
@@ -56,6 +84,13 @@ class Master(BaseModel):
 class Rules(BaseModel):
     slot_step: int = 30
     days_ahead: int = 14
+
+    @field_validator("slot_step")
+    @classmethod
+    def _check_step(cls, v):
+        if v <= 0 or v % GRID_MIN:
+            raise ValueError(f"шаг записи должен быть кратен {GRID_MIN} минутам")
+        return v
 
 
 class Catalog(BaseModel):

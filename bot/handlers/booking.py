@@ -2,7 +2,7 @@ import logging
 from datetime import datetime
 from html import escape
 
-from aiogram import F, Router
+from aiogram import Bot, F, Router
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
@@ -10,9 +10,11 @@ from aiogram.types import CallbackQuery, Message
 
 from bot import texts
 from bot.catalog import Catalog, Master, Service
+from bot.config import Settings
 from bot.keyboards import booking as kb
 from bot.keyboards.callbacks import BackCb, DayCb, MasterCb, SummaryCb, SvcCb, TimeCb
 from bot.keyboards.common import cancel_kb, main_menu, phone_kb
+from bot.services import notify
 from bot.services.booking import BookingService, SlotTaken
 from bot.services.validation import normalize_phone, validate_name
 from bot.timeutil import fmt_day, fmt_dt
@@ -241,23 +243,27 @@ def _ready(data: dict, catalog: Catalog) -> bool:
 
 
 @router.callback_query(BookingForm.confirm, SummaryCb.filter(F.action == "ok"))
-async def confirm_booking(callback: CallbackQuery, state: FSMContext, catalog: Catalog, svc: BookingService):
+async def confirm_booking(callback: CallbackQuery, state: FSMContext, catalog: Catalog,
+                          svc: BookingService, settings: Settings, bot: Bot):
     data = await state.get_data()
     if not _ready(data, catalog):
         return await callback.answer(STALE, show_alert=True)
     service, master = _ctx(data, catalog)
     user = callback.from_user
     try:
-        await svc.book(user_id=user.id, username=user.username, service=service, master=master,
-                       start=_start(data, svc.tz), client_name=data["name"], phone=data["phone"],
-                       comment=data.get("comment"))
+        booking = await svc.book(user_id=user.id, username=user.username, service=service, master=master,
+                                 start=_start(data, svc.tz), client_name=data["name"], phone=data["phone"],
+                                 comment=data.get("comment"))
     except SlotTaken:
         await state.set_state(BookingForm.choosing)
         await callback.answer()
         return await _show_times(callback, state, catalog, svc,
                                  note="Пока вы заполняли анкету, это время успели занять. Выберите другое:")
     await state.clear()
-    await _edit(callback, "Готово, вы записаны!\n\n" + _summary_text(data, catalog, svc.tz))
+    card = texts.booking_card(booking, catalog, svc.tz)
+    await _edit(callback, f"Заявка отправлена!\n\n{card}\n\n"
+                          f"Администратор подтвердит запись, и я сразу напишу. Время за вами уже закреплено")
+    await notify.announce_booking(bot, svc, settings.admin_ids, booking)
 
 
 @router.callback_query(BookingForm.confirm, SummaryCb.filter(F.action == "edit"))

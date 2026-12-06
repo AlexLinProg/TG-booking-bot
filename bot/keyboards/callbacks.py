@@ -25,3 +25,8 @@ class TimeCb(CallbackData, prefix="tm"):
 
 class SummaryCb(CallbackData, prefix="sum"):
     action: str  # ok / edit / cancel / time / form / show
+
+
+class DecisionCb(CallbackData, prefix="dec"):
+    action: str  # ok / no
+    id: int

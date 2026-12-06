@@ -2,7 +2,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -17,6 +17,10 @@ class BookingError(Exception):
 
 
 class SlotTaken(BookingError):
+    pass
+
+
+class NotFound(BookingError):
     pass
 
 
@@ -104,3 +108,21 @@ class BookingService:
             await session.flush()
             await self._lock(session, booking)
         return booking
+
+    async def _unlock(self, session: AsyncSession, booking_id: int) -> None:
+        await session.execute(delete(SlotLock).where(SlotLock.booking_id == booking_id))
+
+    async def decide(self, booking_id: int, admin_id: int, admin_name: str, confirm: bool) -> Booking:
+        async with self.sm() as session, session.begin():
+            booking = await session.get(Booking, booking_id)
+            if not booking:
+                raise NotFound("запись не найдена")
+            booking.status = Status.CONFIRMED if confirm else Status.REJECTED
+            booking.decided_by, booking.decided_by_name = admin_id, admin_name
+            if not confirm:
+                await self._unlock(session, booking.id)
+        return booking
+
+    async def get(self, booking_id: int) -> Booking | None:
+        async with self.sm() as session:
+            return await session.get(Booking, booking_id)

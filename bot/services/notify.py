@@ -2,9 +2,9 @@
 import logging
 
 from aiogram import Bot
-from aiogram.exceptions import TelegramAPIError
+from aiogram.exceptions import TelegramAPIError, TelegramBadRequest
 
-from bot.db import Booking
+from bot.db import Booking, Status
 from bot.keyboards.admin import decision_kb
 from bot.services.booking import BookingService
 from bot.texts import booking_card
@@ -21,6 +21,23 @@ async def send_safe(bot: Bot, chat_id: int, text: str, **kwargs):
 
 
 async def announce_booking(bot: Bot, svc: BookingService, admin_ids: set[int], booking: Booking) -> None:
+    """Новая запись: всем админам карточку с кнопками, и запоминаем, где она лежит."""
     text = booking_card(booking, svc.catalog, svc.tz, for_admin=True)
     for admin_id in admin_ids:
-        await send_safe(bot, admin_id, text, reply_markup=decision_kb(booking.id))
+        msg = await send_safe(bot, admin_id, text, reply_markup=decision_kb(booking.id))
+        if msg:
+            await svc.save_admin_message(booking.id, msg.chat.id, msg.message_id)
+
+
+async def refresh_admin_messages(bot: Bot, svc: BookingService, booking: Booking) -> None:
+    """Переписывает карточку у всех админов: кто подтвердил, отклонил и тп. Кнопки остаются только у ожидающих."""
+    text = booking_card(booking, svc.catalog, svc.tz, for_admin=True)
+    markup = decision_kb(booking.id) if booking.status == Status.PENDING else None
+    for m in await svc.admin_messages(booking.id):
+        try:
+            await bot.edit_message_text(text, chat_id=m.chat_id, message_id=m.message_id, reply_markup=markup)
+        except TelegramBadRequest as e:
+            if "not modified" not in str(e):
+                log.warning("не смог обновить сообщение %s у %s: %s", m.message_id, m.chat_id, e)
+        except TelegramAPIError as e:
+            log.warning("не смог обновить сообщение %s у %s: %s", m.message_id, m.chat_id, e)

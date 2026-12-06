@@ -54,3 +54,13 @@ class SlotLock(Base):
     master_id: Mapped[str] = mapped_column(String(64))
     slot_start: Mapped[datetime] = mapped_column(DateTime)
     booking_id: Mapped[int] = mapped_column(ForeignKey("bookings.id", ondelete="CASCADE"), index=True)
+
+
+class AdminMessage(Base):
+    """Какое сообщение о записи у какого админа лежит, чтобы обновить его у всех сразу."""
+    __tablename__ = "admin_messages"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    booking_id: Mapped[int] = mapped_column(ForeignKey("bookings.id", ondelete="CASCADE"), index=True)
+    chat_id: Mapped[int] = mapped_column(BigInteger)
+    message_id: Mapped[int] = mapped_column(Integer)

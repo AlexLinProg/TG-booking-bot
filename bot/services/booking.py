@@ -2,12 +2,12 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from bot.catalog import GRID_MIN, Catalog, Master, Service
-from bot.db import ACTIVE, Booking, SlotLock, Status
+from bot.db import ACTIVE, AdminMessage, Booking, SlotLock, Status
 from bot.services import slots as sl
 from bot.timeutil import from_db, to_db, utcnow
 
@@ -112,17 +112,30 @@ class BookingService:
     async def _unlock(self, session: AsyncSession, booking_id: int) -> None:
         await session.execute(delete(SlotLock).where(SlotLock.booking_id == booking_id))
 
-    async def decide(self, booking_id: int, admin_id: int, admin_name: str, confirm: bool) -> Booking:
+    async def decide(self, booking_id: int, admin_id: int, admin_name: str, confirm: bool) -> tuple[Booking, bool]:
+        """Возвращает (запись, изменилась ли). Второе нажатие у другого админа ничего не меняет."""
+        new_status = Status.CONFIRMED if confirm else Status.REJECTED
         async with self.sm() as session, session.begin():
-            booking = await session.get(Booking, booking_id)
+            res = await session.execute(
+                update(Booking).where(Booking.id == booking_id, Booking.status == Status.PENDING)
+                .values(status=new_status, decided_by=admin_id, decided_by_name=admin_name))
+            changed = res.rowcount == 1
+            if changed and not confirm:
+                await self._unlock(session, booking_id)
+            booking = await session.get(Booking, booking_id, populate_existing=True)
             if not booking:
                 raise NotFound("запись не найдена")
-            booking.status = Status.CONFIRMED if confirm else Status.REJECTED
-            booking.decided_by, booking.decided_by_name = admin_id, admin_name
-            if not confirm:
-                await self._unlock(session, booking.id)
-        return booking
+        return booking, changed
 
     async def get(self, booking_id: int) -> Booking | None:
         async with self.sm() as session:
             return await session.get(Booking, booking_id)
+
+    async def save_admin_message(self, booking_id: int, chat_id: int, message_id: int) -> None:
+        async with self.sm() as session, session.begin():
+            session.add(AdminMessage(booking_id=booking_id, chat_id=chat_id, message_id=message_id))
+
+    async def admin_messages(self, booking_id: int) -> list[AdminMessage]:
+        async with self.sm() as session:
+            return list((await session.scalars(
+                select(AdminMessage).where(AdminMessage.booking_id == booking_id))).all())

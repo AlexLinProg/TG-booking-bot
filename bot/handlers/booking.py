@@ -13,6 +13,7 @@ from bot.catalog import Catalog, Master, Service
 from bot.config import Settings
 from bot.keyboards import booking as kb
 from bot.keyboards.callbacks import BackCb, DayCb, MasterCb, SummaryCb, SvcCb, TimeCb
+from bot.handlers.common import is_admin
 from bot.keyboards.common import cancel_kb, main_menu, phone_kb
 from bot.services import notify
 from bot.services.booking import BookingService, SlotTaken
@@ -196,11 +197,13 @@ async def _phone_ok(message: Message, state: FSMContext, phone: str):
 
 
 @router.message(BookingForm.comment, F.text)
-async def got_comment(message: Message, state: FSMContext, catalog: Catalog, svc: BookingService):
+async def got_comment(message: Message, state: FSMContext, catalog: Catalog, svc: BookingService,
+                      settings: Settings):
     comment = None if message.text == texts.BTN_SKIP else message.text.strip()[:500]
     await state.update_data(comment=comment, form_done=True)
     await state.set_state(BookingForm.confirm)
-    await message.answer("Почти готово, проверьте:", reply_markup=main_menu())
+    await message.answer("Почти готово, проверьте:",
+                         reply_markup=main_menu(is_admin(settings, message.from_user.id)))
     await _send_summary(message, state, catalog, svc)
 
 

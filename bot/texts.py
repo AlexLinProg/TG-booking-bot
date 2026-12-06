@@ -8,6 +8,7 @@ BTN_BOOK = "Записаться"
 BTN_MY = "Мои записи"
 BTN_PRICES = "Цены"
 BTN_ABOUT = "О нас"
+BTN_ADMIN = "Админка"
 BTN_CANCEL = "Отмена"
 BTN_SKIP = "Пропустить"
 

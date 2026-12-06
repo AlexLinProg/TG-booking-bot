@@ -3,11 +3,13 @@ from aiogram.types import KeyboardButton, ReplyKeyboardMarkup
 from bot import texts
 
 
-def main_menu() -> ReplyKeyboardMarkup:
+def main_menu(is_admin: bool = False) -> ReplyKeyboardMarkup:
     rows = [
         [KeyboardButton(text=texts.BTN_BOOK), KeyboardButton(text=texts.BTN_MY)],
         [KeyboardButton(text=texts.BTN_PRICES), KeyboardButton(text=texts.BTN_ABOUT)],
     ]
+    if is_admin:
+        rows.append([KeyboardButton(text=texts.BTN_ADMIN)])
     return ReplyKeyboardMarkup(keyboard=rows, resize_keyboard=True)
 
 

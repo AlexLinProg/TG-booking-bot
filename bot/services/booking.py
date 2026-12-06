@@ -131,6 +131,20 @@ class BookingService:
         async with self.sm() as session:
             return await session.get(Booking, booking_id)
 
+    async def list_bookings(self, start: datetime, end: datetime, master_id: str | None = None,
+                            statuses=None) -> list[Booking]:
+        async with self.sm() as session:
+            q = select(Booking).where(Booking.start_at >= to_db(start), Booking.start_at < to_db(end))
+            if master_id:
+                q = q.where(Booking.master_id == master_id)
+            if statuses:
+                q = q.where(Booking.status.in_(statuses))
+            return list((await session.scalars(q.order_by(Booking.start_at))).all())
+
+    async def pending(self) -> list[Booking]:
+        now = self.now()
+        return await self.list_bookings(now, now + timedelta(days=365), statuses=[Status.PENDING])
+
     async def save_admin_message(self, booking_id: int, chat_id: int, message_id: int) -> None:
         async with self.sm() as session, session.begin():
             session.add(AdminMessage(booking_id=booking_id, chat_id=chat_id, message_id=message_id))

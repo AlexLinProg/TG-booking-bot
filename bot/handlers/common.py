@@ -5,26 +5,32 @@ from aiogram.types import CallbackQuery, Message
 
 from bot import texts
 from bot.catalog import Catalog
+from bot.config import Settings
 from bot.keyboards.callbacks import NOOP
 from bot.keyboards.common import main_menu
 
 router = Router(name="common")
 
 
+def is_admin(settings: Settings, user_id: int) -> bool:
+    return user_id in settings.admin_ids
+
+
 @router.message(CommandStart())
-async def cmd_start(message: Message, state: FSMContext, catalog: Catalog):
+async def cmd_start(message: Message, state: FSMContext, catalog: Catalog, settings: Settings):
     await state.clear()
     await message.answer(
         f"Здравствуйте! Это бот записи «{catalog.business_name}».\n"
         "Здесь можно выбрать услугу, мастера и свободное время, посмотреть цены и контакты.",
-        reply_markup=main_menu())
+        reply_markup=main_menu(is_admin(settings, message.from_user.id)))
 
 
 @router.message(StateFilter("*"), F.text == texts.BTN_CANCEL)
 @router.message(StateFilter("*"), Command("cancel"))
-async def cancel_any(message: Message, state: FSMContext):
+async def cancel_any(message: Message, state: FSMContext, settings: Settings):
     await state.clear()
-    await message.answer("Хорошо, отменил. Если что, я тут)", reply_markup=main_menu())
+    await message.answer("Хорошо, отменил. Если что, я тут)",
+                         reply_markup=main_menu(is_admin(settings, message.from_user.id)))
 
 
 @router.message(F.text == texts.BTN_PRICES)

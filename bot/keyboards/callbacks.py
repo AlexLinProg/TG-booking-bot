@@ -30,3 +30,7 @@ class SummaryCb(CallbackData, prefix="sum"):
 class DecisionCb(CallbackData, prefix="dec"):
     action: str  # ok / no
     id: int
+
+
+class AdminCb(CallbackData, prefix="adm"):
+    view: str  # menu / today / tomorrow / week / pending

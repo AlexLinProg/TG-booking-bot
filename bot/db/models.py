@@ -27,6 +27,7 @@ class Booking(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     user_id: Mapped[int] = mapped_column(BigInteger, index=True)
     username: Mapped[str | None] = mapped_column(String(64))
+    direction_id: Mapped[str] = mapped_column(String(64))
     service_id: Mapped[str] = mapped_column(String(64))
     master_id: Mapped[str] = mapped_column(String(64), index=True)
     start_at: Mapped[datetime] = mapped_column(DateTime, index=True)

@@ -1,10 +1,10 @@
-"""Всё про бизнес (услуги, мастера, графики) лежит в yaml, тут только загрузка."""
+"""Всё про бизнес (направления, услуги, мастера, графики) лежит в yaml, тут только загрузка и проверка."""
 import re
 from datetime import time
 from pathlib import Path
 
 import yaml
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 OFF_VALUES = {"", "off", "выходной", "-"}
@@ -81,6 +81,23 @@ class Master(BaseModel):
         return parse_range(self.break_time) if self.break_time else None
 
 
+class Direction(BaseModel):
+    id: str
+    title: str
+    address: str = ""
+    phone: str = ""
+    map_url: str = ""
+    about: str = ""
+    services: list[Service]
+    masters: list[Master]
+
+    def service(self, service_id: str) -> Service | None:
+        return next((s for s in self.services if s.id == service_id), None)
+
+    def master(self, master_id: str) -> Master | None:
+        return next((m for m in self.masters if m.id == master_id), None)
+
+
 class Rules(BaseModel):
     slot_step: int = 30
     days_ahead: int = 14
@@ -95,19 +112,35 @@ class Rules(BaseModel):
 
 class Catalog(BaseModel):
     business_name: str = "Запись"
-    address: str = ""
-    phone: str = ""
-    map_url: str = ""
-    about: str = ""
     rules: Rules = Rules()
-    services: list[Service]
-    masters: list[Master]
+    directions: list[Direction]
 
-    def service(self, service_id: str) -> Service | None:
-        return next((s for s in self.services if s.id == service_id), None)
+    @model_validator(mode="after")
+    def _check_ids(self):
+        seen_dirs, seen_masters = set(), set()
+        for d in self.directions:
+            if d.id in seen_dirs:
+                raise ValueError(f"направление '{d.id}' повторяется")
+            seen_dirs.add(d.id)
+            if len({s.id for s in d.services}) != len(d.services):
+                raise ValueError(f"в направлении '{d.id}' повторяются id услуг")
+            for m in d.masters:
+                if m.id in seen_masters:
+                    raise ValueError(f"мастер '{m.id}' встречается дважды, id мастеров должны быть уникальны")
+                seen_masters.add(m.id)
+        if not self.directions:
+            raise ValueError("нет ни одного направления")
+        return self
 
-    def master(self, master_id: str) -> Master | None:
-        return next((m for m in self.masters if m.id == master_id), None)
+    def direction(self, direction_id: str) -> Direction | None:
+        return next((d for d in self.directions if d.id == direction_id), None)
+
+    def find_master(self, master_id: str) -> tuple[Direction, Master] | tuple[None, None]:
+        for d in self.directions:
+            m = d.master(master_id)
+            if m:
+                return d, m
+        return None, None
 
 
 def load_catalog(path: str | Path) -> Catalog:

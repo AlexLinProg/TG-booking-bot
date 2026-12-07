@@ -1,29 +1,77 @@
-# Всё про бизнес настраивается тут. Данные выдуманные, для примера.
+# Всё про бизнес настраивается тут. Под другой бизнес меняется этот файл, код трогать не нужно.
+# Данные ниже выдуманные, для примера.
 
-business_name: Барбершоп «Рядом»
-address: ул. Примерная, 12
-phone: +7 (XXX) XXX-XX-XX
-map_url: https://yandex.ru/maps/?text=ул.%20Примерная%2012
-about: Мужские стрижки, борода и уход. Чай или кофе пока ждёте)
+business_name: Студия «Рядом»
 
 rules:
   slot_step: 30       # шаг записи в минутах
   days_ahead: 14      # на сколько дней вперёд можно записаться
 
-services:
-  - {id: haircut, title: Мужская стрижка, price: 1500, duration: 60}
-  - {id: beard, title: Оформление бороды, price: 900, duration: 30}
-  - {id: combo, title: Стрижка + борода, price: 2200, duration: 90}
-  - {id: kids, title: Детская стрижка, price: 1000, duration: 30}
+directions:
+  - id: barber
+    title: Барбершоп
+    address: ул. Примерная, 12
+    phone: +7 (XXX) XXX-XX-XX
+    map_url: https://yandex.ru/maps/?text=ул.%20Примерная%2012
+    about: Мужские стрижки, борода и уход. Чай или кофе пока ждёте)
+    services:
+      - {id: haircut, title: Мужская стрижка, price: 1500, duration: 60}
+      - {id: beard, title: Оформление бороды, price: 900, duration: 30}
+      - {id: combo, title: Стрижка + борода, price: 2200, duration: 90}
+      - {id: kids, title: Детская стрижка, price: 1000, duration: 30}
+    masters:
+      - id: barber_artem
+        name: Артём
+        schedule: {mon: "10:00-20:00", tue: "10:00-20:00", wed: "10:00-20:00", thu: "10:00-20:00",
+                   fri: "10:00-20:00", sat: "11:00-18:00", sun: off}
+        break: "14:00-15:00"
+      - id: barber_denis
+        name: Денис
+        schedule: {mon: off, tue: "12:00-21:00", wed: "12:00-21:00", thu: "12:00-21:00",
+                   fri: "12:00-21:00", sat: "10:00-19:00", sun: "11:00-17:00"}
+        break: "16:00-16:30"
 
-masters:
-  - id: barber_artem
-    name: Артём
-    schedule: {mon: "10:00-20:00", tue: "10:00-20:00", wed: "10:00-20:00", thu: "10:00-20:00",
-               fri: "10:00-20:00", sat: "11:00-18:00", sun: off}
-    break: "14:00-15:00"
-  - id: barber_denis
-    name: Денис
-    schedule: {mon: off, tue: "12:00-21:00", wed: "12:00-21:00", thu: "12:00-21:00",
-               fri: "12:00-21:00", sat: "10:00-19:00", sun: "11:00-17:00"}
-    break: "16:00-16:30"
+  - id: nails
+    title: Маникюр
+    address: ул. Примерная, 12, 2 этаж
+    phone: +7 (XXX) XXX-XX-XX
+    map_url: https://yandex.ru/maps/?text=ул.%20Примерная%2012
+    about: Маникюр и педикюр, стерильные инструменты, большая палитра.
+    services:
+      - {id: manicure, title: Маникюр с покрытием, price: 2000, duration: 90}
+      - {id: manicure_simple, title: Маникюр без покрытия, price: 1000, duration: 60}
+      - {id: pedicure, title: Педикюр, price: 2500, duration: 90}
+      - {id: removal, title: Снятие покрытия, price: 400, duration: 30}
+    masters:
+      - id: nails_alina
+        name: Алина
+        schedule: {mon: "09:00-18:00", tue: "09:00-18:00", wed: off, thu: "09:00-18:00",
+                   fri: "09:00-18:00", sat: "10:00-16:00", sun: off}
+        break: "13:00-14:00"
+      - id: nails_ksenia
+        name: Ксения
+        schedule: {mon: off, tue: "11:00-20:00", wed: "11:00-20:00", thu: off,
+                   fri: "11:00-20:00", sat: "11:00-20:00", sun: "11:00-18:00"}
+        break: "15:00-15:30"
+
+  - id: auto
+    title: Автосервис
+    address: Промышленный проезд, 5
+    phone: +7 (XXX) XXX-XX-XX
+    map_url: https://yandex.ru/maps/?text=Промышленный%20проезд%205
+    about: Замена масла, шиномонтаж, диагностика. Запчасти можно привезти свои.
+    services:
+      - {id: oil, title: Замена масла, price: 1200, duration: 30}
+      - {id: tires, title: Шиномонтаж (4 колеса), price: 2400, duration: 60}
+      - {id: diag, title: Компьютерная диагностика, price: 1500, duration: 60}
+    masters:
+      - id: auto_sergey
+        name: Сергей
+        schedule: {mon: "09:00-19:00", tue: "09:00-19:00", wed: "09:00-19:00", thu: "09:00-19:00",
+                   fri: "09:00-19:00", sat: off, sun: off}
+        break: "13:00-14:00"
+      - id: auto_mikhail
+        name: Михаил
+        schedule: {mon: off, tue: off, wed: "10:00-20:00", thu: "10:00-20:00",
+                   fri: "10:00-20:00", sat: "10:00-18:00", sun: "10:00-16:00"}
+        break: "14:00-15:00"

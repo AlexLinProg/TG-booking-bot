@@ -1,8 +1,8 @@
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
-from bot.catalog import Catalog
-from bot.keyboards.callbacks import NOOP, BackCb, DayCb, MasterCb, SummaryCb, SvcCb, TimeCb
+from bot.catalog import Catalog, Direction
+from bot.keyboards.callbacks import NOOP, BackCb, DayCb, DirCb, MasterCb, SummaryCb, SvcCb, TimeCb
 from bot.services.booking import DayInfo
 from bot.services.slots import Slot
 from bot.texts import duration, price
@@ -13,24 +13,34 @@ def _back(builder: InlineKeyboardBuilder, to: str, text: str = "« Назад") 
     builder.row(InlineKeyboardButton(text=text, callback_data=BackCb(to=to).pack()))
 
 
-def services_kb(catalog: Catalog) -> InlineKeyboardMarkup:
+def directions_kb(catalog: Catalog) -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
-    for s in catalog.services:
-        b.button(text=f"{s.title} · {price(s.price)} · {duration(s.duration)}", callback_data=SvcCb(id=s.id))
+    for d in catalog.directions:
+        b.button(text=d.title, callback_data=DirCb(id=d.id))
     b.adjust(1)
     return b.as_markup()
 
 
-def masters_kb(catalog: Catalog) -> InlineKeyboardMarkup:
+def services_kb(direction: Direction, can_go_back: bool) -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
-    for m in catalog.masters:
+    for s in direction.services:
+        b.button(text=f"{s.title} · {price(s.price)} · {duration(s.duration)}", callback_data=SvcCb(id=s.id))
+    b.adjust(1)
+    if can_go_back:
+        _back(b, "dirs")
+    return b.as_markup()
+
+
+def masters_kb(direction: Direction) -> InlineKeyboardMarkup:
+    b = InlineKeyboardBuilder()
+    for m in direction.masters:
         b.button(text=m.name, callback_data=MasterCb(id=m.id))
     b.adjust(1)
     _back(b, "services")
     return b.as_markup()
 
 
-def days_kb(days: list[DayInfo]) -> InlineKeyboardMarkup:
+def days_kb(days: list[DayInfo], back_to: str = "masters") -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
     for info in days:
         label = fmt_day(info.day)
@@ -39,7 +49,7 @@ def days_kb(days: list[DayInfo]) -> InlineKeyboardMarkup:
         else:
             b.button(text=f"{label} ✖", callback_data=NOOP)
     b.adjust(3)
-    _back(b, "masters")
+    _back(b, back_to)
     return b.as_markup()
 
 
@@ -69,7 +79,7 @@ def summary_kb() -> InlineKeyboardMarkup:
 def edit_kb() -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
     b.button(text="Дату и время", callback_data=SummaryCb(action="time"))
-    b.button(text="Имя и телефон", callback_data=SummaryCb(action="form"))
+    b.button(text="Имя, телефон и анкету", callback_data=SummaryCb(action="form"))
     b.button(text="« Назад", callback_data=SummaryCb(action="show"))
     b.adjust(1)
     return b.as_markup()

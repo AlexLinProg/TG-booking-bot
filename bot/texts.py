@@ -1,6 +1,6 @@
 from html import escape
 
-from bot.catalog import Catalog
+from bot.catalog import Catalog, Direction
 from bot.db import Booking, Status
 from bot.timeutil import fmt_dt, from_db
 
@@ -11,7 +11,6 @@ BTN_ABOUT = "О нас"
 BTN_ADMIN = "Админка"
 BTN_CANCEL = "Отмена"
 BTN_SKIP = "Пропустить"
-
 
 STATUS_TITLES = {
     Status.PENDING: "ожидает подтверждения",
@@ -35,14 +34,16 @@ def duration(minutes: int) -> str:
 
 
 def booking_card(b: Booking, catalog: Catalog, tz, for_admin: bool = False) -> str:
-    service = catalog.service(b.service_id)
-    master = catalog.master(b.master_id)
+    direction = catalog.direction(b.direction_id)
+    service = direction.service(b.service_id) if direction else None
+    master = direction.master(b.master_id) if direction else None
     lines = []
     if for_admin:
         lines.append(f"<b>Новая запись №{b.id}</b>")
     lines += [
         f"📅 {fmt_dt(from_db(b.start_at, tz))}",
-        f"🏷 {escape(service.title) if service else b.service_id}",
+        f"🏷 {escape(direction.title) if direction else b.direction_id}: "
+        f"{escape(service.title) if service else b.service_id}",
         f"👤 Мастер: {escape(master.name) if master else b.master_id}",
         f"💰 {price(b.price)}",
     ]
@@ -60,20 +61,24 @@ def booking_card(b: Booking, catalog: Catalog, tz, for_admin: bool = False) -> s
 
 
 def prices_text(catalog: Catalog) -> str:
-    rows = [f"• {escape(s.title)} - {price(s.price)}, {duration(s.duration)}" for s in catalog.services]
-    return "\n".join(rows)
+    parts = []
+    for d in catalog.directions:
+        rows = [f"<b>{escape(d.title)}</b>"]
+        rows += [f"• {escape(s.title)} - {price(s.price)}, {duration(s.duration)}" for s in d.services]
+        parts.append("\n".join(rows))
+    return "\n\n".join(parts)
 
 
-def about_text(c: Catalog) -> str:
-    rows = [f"<b>{escape(c.business_name)}</b>"]
-    if c.about:
-        rows.append(escape(c.about.strip()))
-    if c.address:
-        rows.append(f"📍 {escape(c.address)}")
-    if c.phone:
-        rows.append(f"📞 {escape(c.phone)}")
-    if c.map_url:
-        rows.append(f'🗺 <a href="{escape(c.map_url)}">Открыть на карте</a>')
-    masters = ", ".join(escape(m.name) for m in c.masters)
+def about_text(d: Direction) -> str:
+    rows = [f"<b>{escape(d.title)}</b>"]
+    if d.about:
+        rows.append(escape(d.about.strip()))
+    if d.address:
+        rows.append(f"📍 {escape(d.address)}")
+    if d.phone:
+        rows.append(f"📞 {escape(d.phone)}")
+    if d.map_url:
+        rows.append(f'🗺 <a href="{escape(d.map_url)}">Открыть на карте</a>')
+    masters = ", ".join(escape(m.name) for m in d.masters)
     rows.append(f"Мастера: {masters}")
     return "\n".join(rows)

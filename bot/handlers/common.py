@@ -42,7 +42,8 @@ async def show_prices(message: Message, catalog: Catalog):
 @router.message(F.text == texts.BTN_ABOUT)
 @router.message(Command("about"))
 async def show_about(message: Message, catalog: Catalog):
-    await message.answer(texts.about_text(catalog), disable_web_page_preview=True)
+    parts = [texts.about_text(d) for d in catalog.directions]
+    await message.answer("\n\n".join(parts), disable_web_page_preview=True)
 
 
 @router.callback_query(F.data == NOOP)

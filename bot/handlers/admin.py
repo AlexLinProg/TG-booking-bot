@@ -46,8 +46,9 @@ async def admin_menu_cb(callback: CallbackQuery):
 # --- реестр ------------------------------------------------------------------------------
 
 def _line(b: Booking, catalog: Catalog, tz) -> str:
-    service = catalog.service(b.service_id)
-    master = catalog.master(b.master_id)
+    direction = catalog.direction(b.direction_id)
+    service = direction.service(b.service_id) if direction else None
+    master = direction.master(b.master_id) if direction else None
     icon = texts.STATUS_ICONS.get(b.status, "")
     return (f"{icon} {from_db(b.start_at, tz):%H:%M} {escape(service.title if service else b.service_id)}"
             f" · {escape(master.name if master else b.master_id)}"
@@ -117,7 +118,8 @@ async def admin_decision(callback: CallbackQuery, callback_data: DecisionCb, svc
         if confirm:
             text = f"Ваша запись подтверждена ✅\n\n{card}"
         else:
-            phone = f" или позвоните: {svc.catalog.phone}" if svc.catalog.phone else ""
+            direction = svc.catalog.direction(booking.direction_id)
+            phone = f" или позвоните: {escape(direction.phone)}" if direction and direction.phone else ""
             text = (f"К сожалению, на это время записать не получится ❌\n\n{card}\n\n"
                     f"Выберите другое время через «Записаться»{phone}")
         await notify.send_safe(bot, booking.user_id, text)

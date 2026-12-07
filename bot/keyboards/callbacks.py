@@ -3,6 +3,10 @@ from aiogram.filters.callback_data import CallbackData
 NOOP = "noop"
 
 
+class DirCb(CallbackData, prefix="dir"):
+    id: str
+
+
 class SvcCb(CallbackData, prefix="svc"):
     id: str
 

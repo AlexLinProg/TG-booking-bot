@@ -6,7 +6,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from bot.catalog import GRID_MIN, Catalog, Master, Service
+from bot.catalog import GRID_MIN, Catalog, Direction, Master, Service
 from bot.db import ACTIVE, AdminMessage, Booking, SlotLock, Status
 from bot.services import slots as sl
 from bot.timeutil import from_db, to_db, utcnow
@@ -56,6 +56,8 @@ class BookingService:
         start = datetime.combine(day, datetime.min.time(), tzinfo=self.tz)
         return start, start + timedelta(days=1)
 
+    # --- занятость ---------------------------------------------------------------------
+
     async def _busy(self, session: AsyncSession, master_id: str, start: datetime, end: datetime) -> list[sl.Interval]:
         s, e = to_db(start), to_db(end)
         q = select(Booking.start_at, Booking.end_at).where(
@@ -80,6 +82,8 @@ class BookingService:
             out.append(DayInfo(day, "free" if any(s.free for s in slots) else "full"))
         return out
 
+    # --- запись ------------------------------------------------------------------------
+
     def _fits_schedule(self, master: Master, service: Service, start: datetime) -> bool:
         day_slots = sl.master_day_slots(master, start.date(), service.duration, self.step, [], self.tz, self.now())
         return any(s.start == start for s in day_slots)
@@ -92,8 +96,12 @@ class BookingService:
         except IntegrityError:
             raise SlotTaken("время уже занято")
 
-    async def book(self, *, user_id: int, username: str | None, service: Service, master: Master,
-                   start: datetime, client_name: str, phone: str, comment: str | None = None) -> Booking:
+    async def _unlock(self, session: AsyncSession, booking_id: int) -> None:
+        await session.execute(delete(SlotLock).where(SlotLock.booking_id == booking_id))
+
+    async def book(self, *, user_id: int, username: str | None, direction: Direction, service: Service,
+                   master: Master, start: datetime, client_name: str, phone: str,
+                   comment: str | None = None) -> Booking:
         start = start.astimezone(self.tz)
         end = start + timedelta(minutes=service.duration)
         async with self.sm() as session, session.begin():
@@ -101,16 +109,14 @@ class BookingService:
                 raise SlotTaken("это время вне графика")
             if await self._busy(session, master.id, start, end):
                 raise SlotTaken("время уже занято")
-            booking = Booking(user_id=user_id, username=username, service_id=service.id, master_id=master.id,
-                              start_at=to_db(start), end_at=to_db(end), price=service.price,
-                              status=Status.PENDING, client_name=client_name, phone=phone, comment=comment)
+            booking = Booking(
+                user_id=user_id, username=username, direction_id=direction.id, service_id=service.id,
+                master_id=master.id, start_at=to_db(start), end_at=to_db(end), price=service.price,
+                status=Status.PENDING, client_name=client_name, phone=phone, comment=comment)
             session.add(booking)
             await session.flush()
             await self._lock(session, booking)
         return booking
-
-    async def _unlock(self, session: AsyncSession, booking_id: int) -> None:
-        await session.execute(delete(SlotLock).where(SlotLock.booking_id == booking_id))
 
     async def decide(self, booking_id: int, admin_id: int, admin_name: str, confirm: bool) -> tuple[Booking, bool]:
         """Возвращает (запись, изменилась ли). Второе нажатие у другого админа ничего не меняет."""
@@ -127,23 +133,29 @@ class BookingService:
                 raise NotFound("запись не найдена")
         return booking, changed
 
+    # --- выборки -----------------------------------------------------------------------
+
     async def get(self, booking_id: int) -> Booking | None:
         async with self.sm() as session:
             return await session.get(Booking, booking_id)
 
-    async def list_bookings(self, start: datetime, end: datetime, master_id: str | None = None,
-                            statuses=None) -> list[Booking]:
+    async def list_bookings(self, start: datetime, end: datetime, direction_id: str | None = None,
+                            master_id: str | None = None, statuses=None) -> list[Booking]:
         async with self.sm() as session:
             q = select(Booking).where(Booking.start_at >= to_db(start), Booking.start_at < to_db(end))
+            if direction_id:
+                q = q.where(Booking.direction_id == direction_id)
             if master_id:
                 q = q.where(Booking.master_id == master_id)
             if statuses:
                 q = q.where(Booking.status.in_(statuses))
             return list((await session.scalars(q.order_by(Booking.start_at))).all())
 
-    async def pending(self) -> list[Booking]:
+    async def pending(self, direction_id: str | None = None, master_id: str | None = None) -> list[Booking]:
         now = self.now()
-        return await self.list_bookings(now, now + timedelta(days=365), statuses=[Status.PENDING])
+        return await self.list_bookings(now, now + timedelta(days=365), direction_id, master_id, [Status.PENDING])
+
+    # --- сообщения у админов -----------------------------------------------------------
 
     async def save_admin_message(self, booking_id: int, chat_id: int, message_id: int) -> None:
         async with self.sm() as session, session.begin():

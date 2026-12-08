@@ -60,10 +60,28 @@ directions:
     phone: +7 (XXX) XXX-XX-XX
     map_url: https://yandex.ru/maps/?text=Промышленный%20проезд%205
     about: Замена масла, шиномонтаж, диагностика. Запчасти можно привезти свои.
+    # эти вопросы зададим клиенту после имени и телефона, для всех услуг направления
+    form:
+      - key: car
+        label: Марка и модель машины
+        hint: Например, Kia Rio
+      - key: year
+        label: Год выпуска
+        pattern: '(19[5-9]\d|20[0-4]\d)'
+        hint: Четыре цифры, например 2016
     services:
       - {id: oil, title: Замена масла, price: 1200, duration: 30}
       - {id: tires, title: Шиномонтаж (4 колеса), price: 2400, duration: 60}
-      - {id: diag, title: Компьютерная диагностика, price: 1500, duration: 60}
+      - id: diag
+        title: Компьютерная диагностика
+        price: 1500
+        duration: 60
+        # а это дополнительно только для диагностики
+        form:
+          - key: problem
+            label: Что беспокоит?
+            required: false
+            hint: Можно пропустить
     masters:
       - id: auto_sergey
         name: Сергей

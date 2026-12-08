@@ -50,6 +50,12 @@ def booking_card(b: Booking, catalog: Catalog, tz, for_admin: bool = False) -> s
     if for_admin:
         user = f"@{escape(b.username)}" if b.username else f"id {b.user_id}"
         lines += [f"Клиент: {escape(b.client_name)} ({user})", f"Телефон: {escape(b.phone)}"]
+    if b.extra:
+        labels = {}
+        if direction and service:
+            labels = {f.key: f.label for f in direction.form_for(service)}
+        for key, value in b.extra.items():
+            lines.append(f"{escape(labels.get(key, key))}: {escape(str(value))}")
     if b.comment:
         lines.append(f"Комментарий: {escape(b.comment)}")
     status = f"{STATUS_ICONS.get(b.status, '')} Статус: {STATUS_TITLES.get(b.status, b.status)}"

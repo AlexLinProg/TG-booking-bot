@@ -9,7 +9,7 @@ from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 
 from bot import texts
-from bot.catalog import Catalog, Direction, Service
+from bot.catalog import Catalog, Direction, FormField, Service
 from bot.config import Settings
 from bot.handlers.common import is_admin
 from bot.keyboards import booking as kb
@@ -17,7 +17,7 @@ from bot.keyboards.callbacks import BackCb, DayCb, DirCb, MasterCb, SummaryCb, S
 from bot.keyboards.common import cancel_kb, main_menu, phone_kb
 from bot.services import notify
 from bot.services.booking import BookingService, SlotTaken
-from bot.services.validation import normalize_phone, validate_name
+from bot.services.validation import normalize_phone, validate_field, validate_name
 from bot.timeutil import fmt_day, fmt_dt
 
 log = logging.getLogger(__name__)
@@ -30,6 +30,7 @@ class BookingForm(StatesGroup):
     choosing = State()
     name = State()
     phone = State()
+    extra = State()
     comment = State()
     confirm = State()
 
@@ -191,7 +192,7 @@ async def go_back(callback: CallbackQuery, callback_data: BackCb, state: FSMCont
 
 async def _ask_name(message: Message, state: FSMContext, suggestion: str | None):
     await state.set_state(BookingForm.name)
-    await state.update_data(form_done=False)
+    await state.update_data(extra={}, extra_idx=0, form_done=False)
     hint = suggestion if suggestion and validate_name(suggestion) else None
     await message.answer("Как к вам обращаться? Напишите имя" + (" или нажмите кнопку" if hint else ""),
                          reply_markup=cancel_kb(hint))
@@ -209,27 +210,63 @@ async def got_name(message: Message, state: FSMContext):
 
 
 @router.message(BookingForm.phone, F.contact)
-async def got_contact(message: Message, state: FSMContext):
+async def got_contact(message: Message, state: FSMContext, catalog: Catalog):
     raw = message.contact.phone_number
     phone = normalize_phone(raw if raw.startswith("+") else "+" + raw)
     if not phone:
         return await message.answer("Не смог разобрать номер из контакта, напишите его вручную")
-    await _phone_ok(message, state, phone)
+    await _phone_ok(message, state, catalog, phone)
 
 
 @router.message(BookingForm.phone, F.text)
-async def got_phone_text(message: Message, state: FSMContext):
+async def got_phone_text(message: Message, state: FSMContext, catalog: Catalog):
     phone = normalize_phone(message.text)
     if not phone:
         return await message.answer("Не похоже на номер телефона. Пример: +7 (XXX) XXX-XX-XX или 8XXXXXXXXXX")
-    await _phone_ok(message, state, phone)
+    await _phone_ok(message, state, catalog, phone)
 
 
-async def _phone_ok(message: Message, state: FSMContext, phone: str):
+async def _phone_ok(message: Message, state: FSMContext, catalog: Catalog, phone: str):
     await state.update_data(phone=phone)
-    await state.set_state(BookingForm.comment)
-    await message.answer("Комментарий для мастера? Если нечего добавить, нажмите «Пропустить»",
-                         reply_markup=cancel_kb(texts.BTN_SKIP))
+    await _next_extra(message, state, catalog)
+
+
+def _fields(data: dict, catalog: Catalog) -> list[FormField]:
+    direction, service = _ctx(data, catalog)
+    return direction.form_for(service) if service else []
+
+
+async def _next_extra(message: Message, state: FSMContext, catalog: Catalog):
+    data = await state.get_data()
+    fields = _fields(data, catalog)
+    idx = data.get("extra_idx", 0)
+    if idx >= len(fields):
+        await state.set_state(BookingForm.comment)
+        return await message.answer("Комментарий для мастера? Если нечего добавить, нажмите «Пропустить»",
+                                    reply_markup=cancel_kb(texts.BTN_SKIP))
+    field = fields[idx]
+    await state.set_state(BookingForm.extra)
+    text = field.label + (f"\n<i>{escape(field.hint)}</i>" if field.hint else "")
+    await message.answer(text, reply_markup=cancel_kb(None if field.required else texts.BTN_SKIP))
+
+
+@router.message(BookingForm.extra, F.text)
+async def got_extra(message: Message, state: FSMContext, catalog: Catalog):
+    data = await state.get_data()
+    fields = _fields(data, catalog)
+    idx = data.get("extra_idx", 0)
+    if idx >= len(fields):
+        return await _next_extra(message, state, catalog)
+    field = fields[idx]
+    raw = "" if (message.text == texts.BTN_SKIP and not field.required) else message.text
+    value, error = validate_field(field, raw)
+    if error:
+        return await message.answer(error)
+    extra = dict(data.get("extra") or {})
+    if value is not None:
+        extra[field.key] = value
+    await state.update_data(extra=extra, extra_idx=idx + 1)
+    await _next_extra(message, state, catalog)
 
 
 @router.message(BookingForm.comment, F.text)
@@ -245,6 +282,7 @@ async def got_comment(message: Message, state: FSMContext, catalog: Catalog, svc
 
 @router.message(BookingForm.name)
 @router.message(BookingForm.phone)
+@router.message(BookingForm.extra)
 @router.message(BookingForm.comment)
 async def form_not_text(message: Message):
     await message.answer("Ответьте текстом, пожалуйста. Или «Отмена», чтобы выйти")
@@ -263,6 +301,9 @@ def _summary_text(data: dict, catalog: Catalog, tz) -> str:
         f"Имя: {escape(data['name'])}",
         f"Телефон: {escape(data['phone'])}",
     ]
+    labels = {f.key: f.label for f in direction.form_for(service)}
+    for key, value in (data.get("extra") or {}).items():
+        lines.append(f"{escape(labels.get(key, key))}: {escape(value)}")
     if data.get("comment"):
         lines.append(f"Комментарий: {escape(data['comment'])}")
     return "\n".join(lines)
@@ -292,7 +333,8 @@ async def confirm_booking(callback: CallbackQuery, state: FSMContext, catalog: C
     try:
         booking = await svc.book(user_id=user.id, username=user.username, direction=direction, service=service,
                                  master_id=data.get("master"), start=_start(data, svc.tz),
-                                 client_name=data["name"], phone=data["phone"], comment=data.get("comment"))
+                                 client_name=data["name"], phone=data["phone"],
+                                 comment=data.get("comment"), extra=data.get("extra"))
     except SlotTaken:
         await state.set_state(BookingForm.choosing)
         await callback.answer()

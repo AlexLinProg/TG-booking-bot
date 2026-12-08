@@ -121,7 +121,7 @@ class BookingService:
 
     async def book(self, *, user_id: int, username: str | None, direction: Direction, service: Service,
                    master_id: str | None, start: datetime, client_name: str, phone: str,
-                   comment: str | None = None) -> Booking:
+                   comment: str | None = None, extra: dict | None = None) -> Booking:
         start = start.astimezone(self.tz)
         end = start + timedelta(minutes=service.duration)
         async with self.sm() as session, session.begin():
@@ -142,7 +142,7 @@ class BookingService:
             booking = Booking(
                 user_id=user_id, username=username, direction_id=direction.id, service_id=service.id,
                 master_id=master.id, start_at=to_db(start), end_at=to_db(end), price=service.price,
-                status=Status.PENDING, client_name=client_name, phone=phone, comment=comment)
+                status=Status.PENDING, client_name=client_name, phone=phone, comment=comment, extra=extra or {})
             session.add(booking)
             await session.flush()
             await self._lock(session, booking)

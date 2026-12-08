@@ -1,5 +1,7 @@
 import re
 
+from bot.catalog import FormField
+
 NAME_RE = re.compile(r"^[A-Za-zА-Яа-яЁё][A-Za-zА-Яа-яЁё\s\-']{1,49}$")
 
 
@@ -24,3 +26,15 @@ def normalize_phone(raw: str) -> str | None:
 def validate_name(raw: str) -> str | None:
     name = " ".join((raw or "").split())
     return name if NAME_RE.match(name) else None
+
+
+def validate_field(field: FormField, raw: str | None) -> tuple[str | None, str | None]:
+    """(значение, ошибка). Для необязательного поля пустой ответ это нормально."""
+    value = (raw or "").strip()
+    if not value:
+        return (None, None) if not field.required else (None, f"Поле «{field.label}» обязательное")
+    if len(value) > 200:
+        return None, "Слишком длинно, сократите пожалуйста"
+    if field.pattern and not re.fullmatch(field.pattern, value):
+        return None, field.hint or f"Не похоже на «{field.label}», попробуйте ещё раз"
+    return value, None

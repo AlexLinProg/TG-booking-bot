@@ -25,11 +25,27 @@ def parse_range(value: str) -> tuple[time, time]:
     return start, end
 
 
+class FormField(BaseModel):
+    key: str
+    label: str
+    required: bool = True
+    pattern: str | None = None
+    hint: str | None = None
+
+    @field_validator("pattern")
+    @classmethod
+    def _check_pattern(cls, v):
+        if v:
+            re.compile(v)
+        return v
+
+
 class Service(BaseModel):
     id: str
     title: str
     price: int
     duration: int
+    form: list[FormField] = []
 
     @field_validator("duration")
     @classmethod
@@ -88,6 +104,7 @@ class Direction(BaseModel):
     phone: str = ""
     map_url: str = ""
     about: str = ""
+    form: list[FormField] = []
     services: list[Service]
     masters: list[Master]
 
@@ -96,6 +113,9 @@ class Direction(BaseModel):
 
     def master(self, master_id: str) -> Master | None:
         return next((m for m in self.masters if m.id == master_id), None)
+
+    def form_for(self, service: Service) -> list[FormField]:
+        return [*self.form, *service.form]
 
 
 class Rules(BaseModel):

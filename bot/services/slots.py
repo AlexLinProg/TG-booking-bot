@@ -5,7 +5,6 @@ from zoneinfo import ZoneInfo
 
 from bot.catalog import Master
 
-
 Interval = tuple[datetime, datetime]
 
 
@@ -55,6 +54,30 @@ def master_day_slots(master: Master, day: date, duration: int, step: int, busy: 
             slots.append(Slot(t, not any(overlaps(t, end, b0, b1) for b0, b1 in busy)))
         t += step_td
     return slots
+
+
+def any_master_day_slots(masters: list[Master], day: date, duration: int, step: int,
+                         busy: dict[str, list[Interval]], tz: ZoneInfo,
+                         now: datetime | None = None) -> list[Slot]:
+    """Для «любой свободный мастер»: время свободно, если свободен хоть кто-то."""
+    merged: dict[datetime, bool] = {}
+    for m in masters:
+        for s in master_day_slots(m, day, duration, step, busy.get(m.id, []), tz, now):
+            merged[s.start] = merged.get(s.start, False) or s.free
+    return [Slot(t, free) for t, free in sorted(merged.items())]
+
+
+def pick_master(masters: list[Master], start: datetime, duration: int, step: int,
+                busy: dict[str, list[Interval]], tz: ZoneInfo) -> Master | None:
+    """Из свободных на это время берём того, у кого в этот день меньше записей."""
+    candidates = []
+    for m in masters:
+        slots = master_day_slots(m, start.date(), duration, step, busy.get(m.id, []), tz)
+        if any(s.start == start and s.free for s in slots):
+            candidates.append((len(busy.get(m.id, [])), m))
+    if not candidates:
+        return None
+    return min(candidates, key=lambda c: c[0])[1]
 
 
 def booking_days(today: date, days_ahead: int) -> list[date]:

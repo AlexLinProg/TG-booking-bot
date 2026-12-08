@@ -33,6 +33,7 @@ def services_kb(direction: Direction, can_go_back: bool) -> InlineKeyboardMarkup
 
 def masters_kb(direction: Direction) -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
+    b.button(text="Любой свободный мастер", callback_data=MasterCb(id="any"))
     for m in direction.masters:
         b.button(text=m.name, callback_data=MasterCb(id=m.id))
     b.adjust(1)

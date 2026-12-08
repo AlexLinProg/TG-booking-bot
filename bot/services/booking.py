@@ -58,31 +58,51 @@ class BookingService:
 
     # --- занятость ---------------------------------------------------------------------
 
-    async def _busy(self, session: AsyncSession, master_id: str, start: datetime, end: datetime) -> list[sl.Interval]:
+    async def _busy(self, session: AsyncSession, master_ids: list[str], start: datetime,
+                    end: datetime) -> dict[str, list[sl.Interval]]:
         s, e = to_db(start), to_db(end)
-        q = select(Booking.start_at, Booking.end_at).where(
-            Booking.master_id == master_id, Booking.status.in_(ACTIVE), Booking.start_at < e, Booking.end_at > s)
-        return [(from_db(b0, self.tz), from_db(b1, self.tz)) for b0, b1 in (await session.execute(q)).all()]
+        busy: dict[str, list[sl.Interval]] = {m: [] for m in master_ids}
+        q = select(Booking.master_id, Booking.start_at, Booking.end_at).where(
+            Booking.master_id.in_(master_ids), Booking.status.in_(ACTIVE),
+            Booking.start_at < e, Booking.end_at > s)
+        for master_id, b0, b1 in (await session.execute(q)).all():
+            busy[master_id].append((from_db(b0, self.tz), from_db(b1, self.tz)))
+        return busy
 
-    async def day_slots(self, service: Service, master: Master, day: date) -> list[sl.Slot]:
+    def _masters(self, direction: Direction, master_id: str | None) -> list[Master]:
+        if master_id:
+            m = direction.master(master_id)
+            return [m] if m else []
+        return list(direction.masters)
+
+    async def day_slots(self, direction: Direction, service: Service, master_id: str | None,
+                        day: date) -> list[sl.Slot]:
+        masters = self._masters(direction, master_id)
         async with self.sm() as session:
-            busy = await self._busy(session, master.id, *self.day_range(day))
-        return sl.master_day_slots(master, day, service.duration, self.step, busy, self.tz, self.now())
+            busy = await self._busy(session, [m.id for m in masters], *self.day_range(day))
+        return sl.any_master_day_slots(masters, day, service.duration, self.step, busy, self.tz, self.now())
 
-    async def days_overview(self, service: Service, master: Master) -> list[DayInfo]:
+    async def days_overview(self, direction: Direction, service: Service, master_id: str | None) -> list[DayInfo]:
+        masters = self._masters(direction, master_id)
         days = sl.booking_days(self.now().date(), self.catalog.rules.days_ahead)
         async with self.sm() as session:
-            busy = await self._busy(session, master.id, self.day_range(days[0])[0], self.day_range(days[-1])[1])
+            busy = await self._busy(session, [m.id for m in masters], self.day_range(days[0])[0],
+                                    self.day_range(days[-1])[1])
         now, out = self.now(), []
         for day in days:
-            if not master.hours(day.weekday()):
+            if not any(m.hours(day.weekday()) for m in masters):
                 out.append(DayInfo(day, "off"))
                 continue
-            slots = sl.master_day_slots(master, day, service.duration, self.step, busy, self.tz, now)
+            slots = sl.any_master_day_slots(masters, day, service.duration, self.step, busy, self.tz, now)
             out.append(DayInfo(day, "free" if any(s.free for s in slots) else "full"))
         return out
 
     # --- запись ------------------------------------------------------------------------
+
+    async def _check_free(self, session: AsyncSession, master_id: str, start: datetime, end: datetime) -> None:
+        busy = await self._busy(session, [master_id], start, end)
+        if busy[master_id]:
+            raise SlotTaken("время уже занято")
 
     def _fits_schedule(self, master: Master, service: Service, start: datetime) -> bool:
         day_slots = sl.master_day_slots(master, start.date(), service.duration, self.step, [], self.tz, self.now())
@@ -100,15 +120,25 @@ class BookingService:
         await session.execute(delete(SlotLock).where(SlotLock.booking_id == booking_id))
 
     async def book(self, *, user_id: int, username: str | None, direction: Direction, service: Service,
-                   master: Master, start: datetime, client_name: str, phone: str,
+                   master_id: str | None, start: datetime, client_name: str, phone: str,
                    comment: str | None = None) -> Booking:
         start = start.astimezone(self.tz)
         end = start + timedelta(minutes=service.duration)
         async with self.sm() as session, session.begin():
+            masters = self._masters(direction, master_id)
+            if master_id is None:
+                busy = await self._busy(session, [m.id for m in masters], *self.day_range(start.date()))
+                master = sl.pick_master(masters, start, service.duration, self.step, busy, self.tz)
+                if master is None:
+                    raise SlotTaken("все мастера заняты")
+            else:
+                if not masters:
+                    raise NotFound("нет такого мастера")
+                master = masters[0]
             if not self._fits_schedule(master, service, start):
                 raise SlotTaken("это время вне графика")
-            if await self._busy(session, master.id, start, end):
-                raise SlotTaken("время уже занято")
+            await self._check_free(session, master.id, start, end)
+
             booking = Booking(
                 user_id=user_id, username=username, direction_id=direction.id, service_id=service.id,
                 master_id=master.id, start_at=to_db(start), end_at=to_db(end), price=service.price,

@@ -12,7 +12,7 @@ class SvcCb(CallbackData, prefix="svc"):
 
 
 class MasterCb(CallbackData, prefix="mst"):
-    id: str
+    id: str  # "any" = любой свободный
 
 
 class BackCb(CallbackData, prefix="back"):

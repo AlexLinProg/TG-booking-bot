@@ -21,16 +21,20 @@ async def send_safe(bot: Bot, chat_id: int, text: str, **kwargs):
 
 
 async def announce_booking(bot: Bot, svc: BookingService, admin_ids: set[int], booking: Booking) -> None:
-    """Новая запись: всем админам карточку с кнопками, и запоминаем, где она лежит."""
+    """Новая запись или перенос: всем админам карточку, с кнопками, если ждёт подтверждения."""
+    # старые сообщения (до переноса) больше не актуальны, обновим их и забудем
+    await refresh_admin_messages(bot, svc, booking)
+    await svc.drop_admin_messages(booking.id)
     text = booking_card(booking, svc.catalog, svc.tz, for_admin=True)
+    markup = decision_kb(booking.id) if booking.status == Status.PENDING else None
     for admin_id in admin_ids:
-        msg = await send_safe(bot, admin_id, text, reply_markup=decision_kb(booking.id))
+        msg = await send_safe(bot, admin_id, text, reply_markup=markup)
         if msg:
             await svc.save_admin_message(booking.id, msg.chat.id, msg.message_id)
 
 
 async def refresh_admin_messages(bot: Bot, svc: BookingService, booking: Booking) -> None:
-    """Переписывает карточку у всех админов: кто подтвердил, отклонил и тп. Кнопки остаются только у ожидающих."""
+    """Переписывает карточку у всех админов: кто подтвердил, отменил и тп. Кнопки остаются только у ожидающих."""
     text = booking_card(booking, svc.catalog, svc.tz, for_admin=True)
     markup = decision_kb(booking.id) if booking.status == Status.PENDING else None
     for m in await svc.admin_messages(booking.id):

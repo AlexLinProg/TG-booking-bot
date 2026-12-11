@@ -39,7 +39,8 @@ def booking_card(b: Booking, catalog: Catalog, tz, for_admin: bool = False) -> s
     master = direction.master(b.master_id) if direction else None
     lines = []
     if for_admin:
-        lines.append(f"<b>Новая запись №{b.id}</b>")
+        title = "Перенос записи" if b.moved_from else "Новая запись"
+        lines.append(f"<b>{title} №{b.id}</b>")
     lines += [
         f"📅 {fmt_dt(from_db(b.start_at, tz))}",
         f"🏷 {escape(direction.title) if direction else b.direction_id}: "
@@ -47,6 +48,8 @@ def booking_card(b: Booking, catalog: Catalog, tz, for_admin: bool = False) -> s
         f"👤 Мастер: {escape(master.name) if master else b.master_id}",
         f"💰 {price(b.price)}",
     ]
+    if b.moved_from:
+        lines.append(f"↪ Перенесена с {fmt_dt(from_db(b.moved_from, tz))}")
     if for_admin:
         user = f"@{escape(b.username)}" if b.username else f"id {b.user_id}"
         lines += [f"Клиент: {escape(b.client_name)} ({user})", f"Телефон: {escape(b.phone)}"]

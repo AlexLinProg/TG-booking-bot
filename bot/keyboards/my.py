@@ -23,9 +23,10 @@ def my_list_kb(bookings: list[Booking], catalog: Catalog, tz) -> InlineKeyboardM
 def my_booking_kb(booking_id: int, can_change: bool) -> InlineKeyboardMarkup:
     b = InlineKeyboardBuilder()
     if can_change:
+        b.button(text="Перенести", callback_data=MyCb(action="move", id=booking_id))
         b.button(text="Отменить запись", callback_data=MyCb(action="cancel", id=booking_id))
     b.button(text="« К списку", callback_data=MyCb(action="list"))
-    b.adjust(1)
+    b.adjust(2, 1)
     return b.as_markup()
 
 

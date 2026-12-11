@@ -6,7 +6,9 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
 from bot import texts
+from bot.catalog import Catalog
 from bot.config import Settings
+from bot.handlers.booking import BookingForm, show_days
 from bot.handlers.common import reset_flow
 from bot.keyboards.callbacks import MyCb
 from bot.keyboards.my import cancel_confirm_kb, my_booking_kb, my_list_kb
@@ -49,7 +51,7 @@ async def show_booking(callback: CallbackQuery, booking_id: int, state: FSMConte
     if booking.is_active and not can:
         direction = svc.catalog.direction(booking.direction_id)
         phone = f": {escape(direction.phone)}" if direction and direction.phone else ""
-        text += (f"\n\nДо записи меньше {svc.catalog.rules.change_hours} ч, отменить "
+        text += (f"\n\nДо записи меньше {svc.catalog.rules.change_hours} ч, отменить или перенести "
                  f"через бота уже нельзя. Если что-то случилось, позвоните{phone}")
     await callback.message.edit_text(text, reply_markup=my_booking_kb(booking.id, can))
     await callback.answer()
@@ -86,3 +88,19 @@ async def my_cancel_yes(callback: CallbackQuery, callback_data: MyCb, svc: Booki
     await notify.notify_admins(bot, settings.admin_ids,
                                f"🚫 Клиент отменил запись №{booking.id} на {when}\n"
                                f"{escape(booking.client_name)}, {escape(booking.phone)}")
+
+
+@router.callback_query(MyCb.filter(F.action == "move"))
+async def my_move(callback: CallbackQuery, callback_data: MyCb, state: FSMContext,
+                  catalog: Catalog, svc: BookingService):
+    booking = await svc.get(callback_data.id)
+    if not booking or booking.user_id != callback.from_user.id or not svc.can_change(booking):
+        return await callback.answer("Эту запись уже нельзя перенести", show_alert=True)
+    direction = catalog.direction(booking.direction_id)
+    if not direction or not direction.service(booking.service_id) or not direction.master(booking.master_id):
+        return await callback.answer("Услуга больше не доступна, позвоните нам", show_alert=True)
+    await reset_flow(state)
+    await state.set_state(BookingForm.choosing)
+    await state.update_data(dir=booking.direction_id, svc=booking.service_id, master=booking.master_id,
+                            reschedule=booking.id)
+    await show_days(callback, state, catalog, svc)

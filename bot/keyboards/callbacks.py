@@ -28,11 +28,11 @@ class TimeCb(CallbackData, prefix="tm"):
 
 
 class SummaryCb(CallbackData, prefix="sum"):
-    action: str  # ok / edit / cancel / time / form / show
+    action: str  # ok / edit / cancel / time / form / show / move
 
 
 class MyCb(CallbackData, prefix="my"):
-    action: str  # list / open / cancel / cancel_yes
+    action: str  # list / open / cancel / cancel_yes / move
     id: int = 0
 
 

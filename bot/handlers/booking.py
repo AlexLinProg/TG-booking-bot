@@ -16,7 +16,7 @@ from bot.keyboards import booking as kb
 from bot.keyboards.callbacks import BackCb, DayCb, DirCb, MasterCb, SummaryCb, SvcCb, TimeCb
 from bot.keyboards.common import cancel_kb, main_menu, phone_kb
 from bot.services import notify
-from bot.services.booking import BookingService, SlotTaken
+from bot.services.booking import BookingError, BookingService, SlotTaken, TooLate
 from bot.services.validation import normalize_phone, validate_field, validate_name
 from bot.timeutil import fmt_day, fmt_dt
 
@@ -106,15 +106,19 @@ async def pick_master(callback: CallbackQuery, callback_data: MasterCb, state: F
     if master_id and not direction.master(master_id):
         return await callback.answer(STALE, show_alert=True)
     await state.update_data(master=master_id)
-    await _show_days(callback, state, catalog, svc)
+    await show_days(callback, state, catalog, svc)
 
 
-async def _show_days(callback: CallbackQuery, state: FSMContext, catalog: Catalog, svc: BookingService):
+async def show_days(callback: CallbackQuery, state: FSMContext, catalog: Catalog, svc: BookingService):
     data = await state.get_data()
     direction, service = _ctx(data, catalog)
-    days = await svc.days_overview(direction, service, data.get("master"))
-    await _edit(callback, f"{escape(service.title)} · мастер: {escape(_master_name(direction, data.get('master')))}\n"
-                          f"Выберите день (✖ выходной или всё занято):", kb.days_kb(days))
+    days = await svc.days_overview(direction, service, data.get("master"), exclude_booking=data.get("reschedule"))
+    back_to = "my" if data.get("reschedule") else "masters"
+    head = "Перенос записи. " if data.get("reschedule") else ""
+    await _edit(callback,
+                f"{head}{escape(service.title)} · мастер: {escape(_master_name(direction, data.get('master')))}\n"
+                f"Выберите день (✖ выходной или всё занято):",
+                kb.days_kb(days, back_to))
 
 
 @router.callback_query(DayCb.filter())
@@ -131,7 +135,7 @@ async def _show_times(callback: CallbackQuery, state: FSMContext, catalog: Catal
     data = await state.get_data()
     direction, service = _ctx(data, catalog)
     day = _day(data)
-    slots = await svc.day_slots(direction, service, data.get("master"), day)
+    slots = await svc.day_slots(direction, service, data.get("master"), day, exclude_booking=data.get("reschedule"))
     if not any(s.free for s in slots):
         note += "\nНа этот день свободного времени уже нет, выберите другой."
     text = (f"{note}\n" if note else "") + (
@@ -149,11 +153,16 @@ async def pick_time(callback: CallbackQuery, callback_data: TimeCb, state: FSMCo
     if not service or "day" not in data:
         return await callback.answer(STALE, show_alert=True)
     start = datetime.strptime(data["day"] + callback_data.t, "%Y%m%d%H%M").replace(tzinfo=svc.tz)
-    slots = await svc.day_slots(direction, service, data.get("master"), start.date())
+    slots = await svc.day_slots(direction, service, data.get("master"), start.date(),
+                                exclude_booking=data.get("reschedule"))
     if not any(s.start == start and s.free for s in slots):
         await callback.answer("Это время только что заняли, выберите другое", show_alert=True)
         return await _show_times(callback, state, catalog, svc)
     await state.update_data(time=callback_data.t)
+
+    if data.get("reschedule"):
+        await state.set_state(BookingForm.confirm)
+        return await _edit(callback, f"Перенести запись на {fmt_dt(start)}?", kb.move_confirm_kb())
     if data.get("form_done"):
         await state.set_state(BookingForm.confirm)
         await callback.answer()
@@ -167,7 +176,8 @@ async def pick_time(callback: CallbackQuery, callback_data: TimeCb, state: FSMCo
 @router.callback_query(BackCb.filter())
 async def go_back(callback: CallbackQuery, callback_data: BackCb, state: FSMContext,
                   catalog: Catalog, svc: BookingService):
-    direction, service = _ctx(await state.get_data(), catalog)
+    data = await state.get_data()
+    direction, service = _ctx(data, catalog)
     to = callback_data.to
     if to == "dirs":
         await state.set_state(BookingForm.choosing)
@@ -177,6 +187,9 @@ async def go_back(callback: CallbackQuery, callback_data: BackCb, state: FSMCont
     if to == "services":
         return await _edit(callback, f"<b>{escape(direction.title)}</b>\nВыберите услугу:",
                            kb.services_kb(direction, can_go_back=len(catalog.directions) > 1))
+    if to == "my":
+        from bot.handlers.my import show_booking
+        return await show_booking(callback, data.get("reschedule", 0), state, svc)
     if not service:
         return await callback.answer(STALE, show_alert=True)
     if to == "masters":
@@ -184,7 +197,7 @@ async def go_back(callback: CallbackQuery, callback_data: BackCb, state: FSMCont
                                      f"К кому записать?", kb.masters_kb(direction))
     if to == "days":
         await state.set_state(BookingForm.choosing)
-        return await _show_days(callback, state, catalog, svc)
+        return await show_days(callback, state, catalog, svc)
     await callback.answer()
 
 
@@ -340,11 +353,40 @@ async def confirm_booking(callback: CallbackQuery, state: FSMContext, catalog: C
         await callback.answer()
         return await _show_times(callback, state, catalog, svc,
                                  note="Пока вы заполняли анкету, это время успели занять. Выберите другое:")
+    except BookingError as e:
+        log.warning("запись не создалась: %s", e)
+        return await callback.answer("Не получилось записать, попробуйте выбрать время заново", show_alert=True)
 
     await reset_flow(state)
     card = texts.booking_card(booking, catalog, svc.tz)
     await _edit(callback, f"Заявка отправлена!\n\n{card}\n\n"
                           f"Администратор подтвердит запись, и я сразу напишу. Время за вами уже закреплено")
+    await notify.announce_booking(bot, svc, settings.admin_ids, booking)
+
+
+@router.callback_query(BookingForm.confirm, SummaryCb.filter(F.action == "move"))
+async def confirm_move(callback: CallbackQuery, state: FSMContext, catalog: Catalog,
+                       svc: BookingService, settings: Settings, bot: Bot):
+    data = await state.get_data()
+    if not data.get("reschedule") or "time" not in data:
+        return await callback.answer(STALE, show_alert=True)
+    try:
+        booking = await svc.reschedule(data["reschedule"], callback.from_user.id, _start(data, svc.tz))
+    except TooLate:
+        await reset_flow(state)
+        return await _edit(callback, f"До записи осталось меньше {catalog.rules.change_hours} ч, "
+                                     f"перенести через бота уже нельзя. Позвоните нам, пожалуйста")
+    except SlotTaken:
+        await state.set_state(BookingForm.choosing)
+        await callback.answer()
+        return await _show_times(callback, state, catalog, svc, note="Это время успели занять, выберите другое:")
+    except BookingError:
+        await reset_flow(state)
+        return await _edit(callback, "Запись не найдена, возможно её уже отменили")
+
+    await reset_flow(state)
+    card = texts.booking_card(booking, catalog, svc.tz)
+    await _edit(callback, f"Перенёс!\n\n{card}\n\nНовое время ждёт подтверждения администратора")
     await notify.announce_booking(bot, svc, settings.admin_ids, booking)
 
 
@@ -363,7 +405,7 @@ async def back_to_summary(callback: CallbackQuery):
 @router.callback_query(BookingForm.confirm, SummaryCb.filter(F.action == "time"))
 async def edit_time(callback: CallbackQuery, state: FSMContext, catalog: Catalog, svc: BookingService):
     await state.set_state(BookingForm.choosing)
-    await _show_days(callback, state, catalog, svc)
+    await show_days(callback, state, catalog, svc)
 
 
 @router.callback_query(BookingForm.confirm, SummaryCb.filter(F.action == "form"))

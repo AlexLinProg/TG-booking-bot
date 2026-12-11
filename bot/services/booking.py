@@ -62,13 +62,15 @@ class BookingService:
 
     # --- занятость ---------------------------------------------------------------------
 
-    async def _busy(self, session: AsyncSession, master_ids: list[str], start: datetime,
-                    end: datetime) -> dict[str, list[sl.Interval]]:
+    async def _busy(self, session: AsyncSession, master_ids: list[str], start: datetime, end: datetime,
+                    exclude_booking: int | None = None) -> dict[str, list[sl.Interval]]:
         s, e = to_db(start), to_db(end)
         busy: dict[str, list[sl.Interval]] = {m: [] for m in master_ids}
         q = select(Booking.master_id, Booking.start_at, Booking.end_at).where(
             Booking.master_id.in_(master_ids), Booking.status.in_(ACTIVE),
             Booking.start_at < e, Booking.end_at > s)
+        if exclude_booking:
+            q = q.where(Booking.id != exclude_booking)
         q2 = select(Closure.master_id, Closure.start_at, Closure.end_at).where(
             Closure.master_id.in_(master_ids), Closure.start_at < e, Closure.end_at > s)
         for query in (q, q2):
@@ -82,19 +84,20 @@ class BookingService:
             return [m] if m else []
         return list(direction.masters)
 
-    async def day_slots(self, direction: Direction, service: Service, master_id: str | None,
-                        day: date) -> list[sl.Slot]:
+    async def day_slots(self, direction: Direction, service: Service, master_id: str | None, day: date,
+                        exclude_booking: int | None = None) -> list[sl.Slot]:
         masters = self._masters(direction, master_id)
         async with self.sm() as session:
-            busy = await self._busy(session, [m.id for m in masters], *self.day_range(day))
+            busy = await self._busy(session, [m.id for m in masters], *self.day_range(day), exclude_booking)
         return sl.any_master_day_slots(masters, day, service.duration, self.step, busy, self.tz, self.now())
 
-    async def days_overview(self, direction: Direction, service: Service, master_id: str | None) -> list[DayInfo]:
+    async def days_overview(self, direction: Direction, service: Service, master_id: str | None,
+                            exclude_booking: int | None = None) -> list[DayInfo]:
         masters = self._masters(direction, master_id)
         days = sl.booking_days(self.now().date(), self.catalog.rules.days_ahead)
         async with self.sm() as session:
             busy = await self._busy(session, [m.id for m in masters], self.day_range(days[0])[0],
-                                    self.day_range(days[-1])[1])
+                                    self.day_range(days[-1])[1], exclude_booking)
         now, out = self.now(), []
         for day in days:
             if not any(m.hours(day.weekday()) for m in masters):
@@ -106,8 +109,9 @@ class BookingService:
 
     # --- запись ------------------------------------------------------------------------
 
-    async def _check_free(self, session: AsyncSession, master_id: str, start: datetime, end: datetime) -> None:
-        busy = await self._busy(session, [master_id], start, end)
+    async def _check_free(self, session: AsyncSession, master_id: str, start: datetime, end: datetime,
+                          exclude_booking: int | None = None) -> None:
+        busy = await self._busy(session, [master_id], start, end, exclude_booking)
         if busy[master_id]:
             raise SlotTaken("время уже занято")
 
@@ -149,7 +153,8 @@ class BookingService:
             booking = Booking(
                 user_id=user_id, username=username, direction_id=direction.id, service_id=service.id,
                 master_id=master.id, start_at=to_db(start), end_at=to_db(end), price=service.price,
-                status=Status.PENDING, client_name=client_name, phone=phone, comment=comment, extra=extra or {})
+                status=Status.PENDING, client_name=client_name, phone=phone, comment=comment,
+                extra=extra or {})
             session.add(booking)
             await session.flush()
             await self._lock(session, booking)
@@ -172,6 +177,31 @@ class BookingService:
                 raise TooLate("отменить уже нельзя")
             booking.status = Status.CANCELLED
             await self._unlock(session, booking.id)
+        return booking
+
+    async def reschedule(self, booking_id: int, user_id: int, new_start: datetime) -> Booking:
+        new_start = new_start.astimezone(self.tz)
+        async with self.sm() as session, session.begin():
+            booking = await self._own_booking(session, booking_id, user_id)
+            if not self.can_change(booking):
+                raise TooLate("перенести уже нельзя")
+            direction = self.catalog.direction(booking.direction_id)
+            service = direction.service(booking.service_id) if direction else None
+            master = direction.master(booking.master_id) if direction else None
+            if not service or not master:
+                raise NotFound("услуга или мастер пропали из конфига")
+            new_end = new_start + timedelta(minutes=service.duration)
+            if not self._fits_schedule(master, service, new_start):
+                raise SlotTaken("это время вне графика")
+            await self._check_free(session, master.id, new_start, new_end, exclude_booking=booking.id)
+
+            await self._unlock(session, booking.id)
+            booking.moved_from = booking.start_at
+            booking.start_at, booking.end_at = to_db(new_start), to_db(new_end)
+            booking.status = Status.PENDING
+            booking.decided_by = booking.decided_by_name = None
+            await session.flush()
+            await self._lock(session, booking)
         return booking
 
     async def decide(self, booking_id: int, admin_id: int, admin_name: str, confirm: bool) -> tuple[Booking, bool]:
@@ -285,3 +315,7 @@ class BookingService:
         async with self.sm() as session:
             return list((await session.scalars(
                 select(AdminMessage).where(AdminMessage.booking_id == booking_id))).all())
+
+    async def drop_admin_messages(self, booking_id: int) -> None:
+        async with self.sm() as session, session.begin():
+            await session.execute(delete(AdminMessage).where(AdminMessage.booking_id == booking_id))

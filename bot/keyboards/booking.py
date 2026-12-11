@@ -84,3 +84,12 @@ def edit_kb() -> InlineKeyboardMarkup:
     b.button(text="« Назад", callback_data=SummaryCb(action="show"))
     b.adjust(1)
     return b.as_markup()
+
+
+def move_confirm_kb() -> InlineKeyboardMarkup:
+    b = InlineKeyboardBuilder()
+    b.button(text="✅ Перенести", callback_data=SummaryCb(action="move"))
+    b.button(text="Выбрать другое время", callback_data=BackCb(to="days"))
+    b.button(text="Отмена", callback_data=SummaryCb(action="cancel"))
+    b.adjust(1)
+    return b.as_markup()

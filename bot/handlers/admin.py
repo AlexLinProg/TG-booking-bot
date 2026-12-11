@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import date, datetime, timedelta
 from html import escape
 
 from aiogram import Bot, F, Router
@@ -11,9 +11,10 @@ from bot.catalog import Catalog
 from bot.config import Settings
 from bot.db import ACTIVE, Booking
 from bot.keyboards import admin as kb
-from bot.keyboards.callbacks import AdminCb, DecisionCb, FilterCb
+from bot.keyboards.callbacks import AdminCb, CloseCb, DecisionCb, FilterCb
 from bot.services import notify
 from bot.services.booking import BookingError, BookingService
+from bot.services.slots import booking_days
 from bot.timeutil import fmt_day, from_db
 
 router = Router(name="admin")
@@ -175,3 +176,52 @@ async def admin_filter_pick(callback: CallbackQuery, callback_data: FilterCb, st
     text, markup = await _menu(state, catalog)
     await callback.message.edit_text(text, reply_markup=markup)
     await callback.answer("Фильтр применён")
+
+
+# --- закрыть / открыть время -------------------------------------------------------------
+
+async def _render_grid(callback: CallbackQuery, svc: BookingService, master_id: str, day: date):
+    direction, master = svc.catalog.find_master(master_id)
+    grid = await svc.master_grid(master, day)
+    text = (f"<b>{escape(master.name)}</b> ({escape(direction.title)}), {fmt_day(day)}\n"
+            f"Нажмите на время, чтобы закрыть или открыть. 🔒 закрыто, 📌 есть запись")
+    if not grid:
+        text += "\nПо графику выходной"
+    await callback.message.edit_text(text, reply_markup=kb.close_grid_kb(master_id, day, grid))
+
+
+@router.callback_query(AdminCb.filter(F.view == "close"))
+async def admin_close(callback: CallbackQuery, catalog: Catalog):
+    await callback.message.edit_text("У кого закрываем или открываем время?",
+                                     reply_markup=kb.close_masters_kb(catalog))
+    await callback.answer()
+
+
+@router.callback_query(CloseCb.filter())
+async def admin_close_pick(callback: CallbackQuery, callback_data: CloseCb, svc: BookingService):
+    _, master = svc.catalog.find_master(callback_data.master)
+    if not master:
+        return await callback.answer("Мастер не найден", show_alert=True)
+    if not callback_data.d:
+        days = [(d, master.hours(d.weekday()) is not None)
+                for d in booking_days(svc.now().date(), svc.catalog.rules.days_ahead)]
+        await callback.message.edit_text(f"<b>{escape(master.name)}</b>: выберите день",
+                                         reply_markup=kb.close_days_kb(master.id, days))
+        return await callback.answer()
+
+    day = datetime.strptime(callback_data.d, "%Y%m%d").date()
+    t = callback_data.t
+    if t == "close":
+        left = await svc.close_day(master, day, callback.from_user.id)
+        await callback.answer(f"День закрыт. Записи ({left}) не трогал, их отменяйте вручную" if left
+                              else "День закрыт", show_alert=bool(left))
+    elif t == "open":
+        await svc.open_day(master, day)
+        await callback.answer("День открыт")
+    elif t:
+        start = datetime.strptime(callback_data.d + t, "%Y%m%d%H%M").replace(tzinfo=svc.tz)
+        closed = await svc.toggle_closure(master, start, callback.from_user.id)
+        await callback.answer(f"{start:%H:%M} " + ("закрыто" if closed else "открыто"))
+    else:
+        await callback.answer()
+    await _render_grid(callback, svc, master.id, day)

@@ -58,6 +58,18 @@ class SlotLock(Base):
     booking_id: Mapped[int] = mapped_column(ForeignKey("bookings.id", ondelete="CASCADE"), index=True)
 
 
+class Closure(Base):
+    """Время, которое админ закрыл у мастера."""
+    __tablename__ = "closures"
+    __table_args__ = (UniqueConstraint("master_id", "start_at", name="uq_master_closure"),)
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    master_id: Mapped[str] = mapped_column(String(64), index=True)
+    start_at: Mapped[datetime] = mapped_column(DateTime)
+    end_at: Mapped[datetime] = mapped_column(DateTime)
+    created_by: Mapped[int | None] = mapped_column(BigInteger)
+
+
 class AdminMessage(Base):
     """Какое сообщение о записи у какого админа лежит, чтобы обновить его у всех сразу."""
     __tablename__ = "admin_messages"

@@ -7,7 +7,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from bot.catalog import GRID_MIN, Catalog, Direction, Master, Service
-from bot.db import ACTIVE, AdminMessage, Booking, SlotLock, Status
+from bot.db import ACTIVE, AdminMessage, Booking, Closure, SlotLock, Status
 from bot.services import slots as sl
 from bot.timeutil import from_db, to_db, utcnow
 
@@ -65,8 +65,11 @@ class BookingService:
         q = select(Booking.master_id, Booking.start_at, Booking.end_at).where(
             Booking.master_id.in_(master_ids), Booking.status.in_(ACTIVE),
             Booking.start_at < e, Booking.end_at > s)
-        for master_id, b0, b1 in (await session.execute(q)).all():
-            busy[master_id].append((from_db(b0, self.tz), from_db(b1, self.tz)))
+        q2 = select(Closure.master_id, Closure.start_at, Closure.end_at).where(
+            Closure.master_id.in_(master_ids), Closure.start_at < e, Closure.end_at > s)
+        for query in (q, q2):
+            for master_id, b0, b1 in (await session.execute(query)).all():
+                busy[master_id].append((from_db(b0, self.tz), from_db(b1, self.tz)))
         return busy
 
     def _masters(self, direction: Direction, master_id: str | None) -> list[Master]:
@@ -184,6 +187,64 @@ class BookingService:
     async def pending(self, direction_id: str | None = None, master_id: str | None = None) -> list[Booking]:
         now = self.now()
         return await self.list_bookings(now, now + timedelta(days=365), direction_id, master_id, [Status.PENDING])
+
+    # --- закрытие времени админом ------------------------------------------------------
+
+    async def master_grid(self, master: Master, day: date) -> list[tuple[datetime, str]]:
+        """Сетка дня для админа: free / booked / closed по шагу записи."""
+        shift = sl.shift_bounds(master, day, self.tz)
+        if not shift:
+            return []
+        async with self.sm() as session:
+            s, e = to_db(shift[0]), to_db(shift[1])
+            bookings = (await session.execute(select(Booking.start_at, Booking.end_at).where(
+                Booking.master_id == master.id, Booking.status.in_(ACTIVE),
+                Booking.start_at < e, Booking.end_at > s))).all()
+            closures = (await session.execute(select(Closure.start_at, Closure.end_at).where(
+                Closure.master_id == master.id, Closure.start_at < e, Closure.end_at > s))).all()
+        step = timedelta(minutes=self.step)
+        grid, t = [], shift[0]
+        while t < shift[1]:
+            t_end, t0, t1 = t + step, to_db(t), to_db(t + step)
+            if any(b0 < t1 and t0 < b1 for b0, b1 in bookings):
+                state = "booked"
+            elif any(c0 < t1 and t0 < c1 for c0, c1 in closures):
+                state = "closed"
+            else:
+                state = "free"
+            grid.append((t, state))
+            t = t_end
+        return grid
+
+    async def toggle_closure(self, master: Master, start: datetime, admin_id: int) -> bool:
+        """Закрыть/открыть одно окошко. Возвращает True, если теперь закрыто."""
+        s, e = to_db(start), to_db(start + timedelta(minutes=self.step))
+        async with self.sm() as session, session.begin():
+            existing = (await session.scalars(select(Closure).where(
+                Closure.master_id == master.id, Closure.start_at < e, Closure.end_at > s))).all()
+            if existing:
+                for c in existing:
+                    await session.delete(c)
+                return False
+            session.add(Closure(master_id=master.id, start_at=s, end_at=e, created_by=admin_id))
+        return True
+
+    async def close_day(self, master: Master, day: date, admin_id: int) -> int:
+        """Закрывает все свободные окошки дня. Записи не трогает, возвращает сколько их осталось."""
+        grid = await self.master_grid(master, day)
+        step = timedelta(minutes=self.step)
+        async with self.sm() as session, session.begin():
+            for t, state in grid:
+                if state == "free":
+                    session.add(Closure(master_id=master.id, start_at=to_db(t), end_at=to_db(t + step),
+                                        created_by=admin_id))
+        return sum(1 for _, state in grid if state == "booked")
+
+    async def open_day(self, master: Master, day: date) -> None:
+        s, e = (to_db(x) for x in self.day_range(day))
+        async with self.sm() as session, session.begin():
+            await session.execute(delete(Closure).where(
+                Closure.master_id == master.id, Closure.start_at < e, Closure.end_at > s))
 
     # --- сообщения у админов -----------------------------------------------------------
 

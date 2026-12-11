@@ -36,7 +36,7 @@ def master_day_slots(master: Master, day: date, duration: int, step: int, busy: 
                      tz: ZoneInfo, now: datetime | None = None) -> list[Slot]:
     """Все времена начала, куда услуга влезает целиком: в смену и мимо перерыва.
 
-    Занятое (чужие записи) остаётся в списке с free=False, клиент его видит, но не нажмёт.
+    Занятое (записи и закрытое админом) остаётся в списке с free=False, клиент его видит, но не нажмёт.
     """
     shift = shift_bounds(master, day, tz)
     if not shift:

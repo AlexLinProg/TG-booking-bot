@@ -1,8 +1,11 @@
-from aiogram.types import InlineKeyboardMarkup
+from datetime import date, datetime
+
+from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from bot.catalog import Catalog, Direction
-from bot.keyboards.callbacks import AdminCb, DecisionCb, FilterCb
+from bot.keyboards.callbacks import NOOP, AdminCb, CloseCb, DecisionCb, FilterCb
+from bot.timeutil import fmt_day
 
 
 def decision_kb(booking_id: int) -> InlineKeyboardMarkup:
@@ -20,7 +23,8 @@ def admin_menu_kb(filter_label: str) -> InlineKeyboardMarkup:
     b.button(text="Неделя", callback_data=AdminCb(view="week"))
     b.button(text="⏳ Ожидают подтверждения", callback_data=AdminCb(view="pending"))
     b.button(text=f"Фильтр: {filter_label}", callback_data=AdminCb(view="filter"))
-    b.adjust(3, 1, 1)
+    b.button(text="🔒 Закрыть / открыть время", callback_data=AdminCb(view="close"))
+    b.adjust(3, 1, 1, 1)
     return b.as_markup()
 
 
@@ -45,4 +49,45 @@ def filter_masters_kb(direction: Direction) -> InlineKeyboardMarkup:
     for m in direction.masters:
         b.button(text=m.name, callback_data=FilterCb(dir=direction.id, master=m.id, done=True))
     b.adjust(1)
+    return b.as_markup()
+
+
+def close_masters_kb(catalog: Catalog) -> InlineKeyboardMarkup:
+    b = InlineKeyboardBuilder()
+    for d in catalog.directions:
+        for m in d.masters:
+            b.button(text=f"{d.title}: {m.name}", callback_data=CloseCb(master=m.id))
+    b.adjust(1)
+    b.row(InlineKeyboardButton(text="« Админка", callback_data=AdminCb(view="menu").pack()))
+    return b.as_markup()
+
+
+def close_days_kb(master_id: str, days: list[tuple[date, bool]]) -> InlineKeyboardMarkup:
+    b = InlineKeyboardBuilder()
+    for day, working in days:
+        if working:
+            b.button(text=fmt_day(day), callback_data=CloseCb(master=master_id, d=day.strftime("%Y%m%d")))
+        else:
+            b.button(text=f"{fmt_day(day)} ✖", callback_data=NOOP)
+    b.adjust(3)
+    b.row(InlineKeyboardButton(text="« Мастера", callback_data=AdminCb(view="close").pack()))
+    return b.as_markup()
+
+
+def close_grid_kb(master_id: str, day: date, grid: list[tuple[datetime, str]]) -> InlineKeyboardMarkup:
+    b = InlineKeyboardBuilder()
+    d = day.strftime("%Y%m%d")
+    icons = {"free": "", "closed": "🔒 ", "booked": "📌 "}
+    for t, state in grid:
+        label = icons[state] + t.strftime("%H:%M")
+        if state == "booked":
+            b.button(text=label, callback_data=NOOP)
+        else:
+            b.button(text=label, callback_data=CloseCb(master=master_id, d=d, t=t.strftime("%H%M")))
+    b.adjust(4)
+    b.row(InlineKeyboardButton(text="🔒 Закрыть весь день",
+                               callback_data=CloseCb(master=master_id, d=d, t="close").pack()),
+          InlineKeyboardButton(text="🔓 Открыть весь день",
+                               callback_data=CloseCb(master=master_id, d=d, t="open").pack()))
+    b.row(InlineKeyboardButton(text="« Дни", callback_data=CloseCb(master=master_id).pack()))
     return b.as_markup()

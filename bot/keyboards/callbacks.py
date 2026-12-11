@@ -37,4 +37,10 @@ class DecisionCb(CallbackData, prefix="dec"):
 
 
 class AdminCb(CallbackData, prefix="adm"):
-    view: str  # menu / today / tomorrow / week / pending
+    view: str  # menu / today / tomorrow / week / pending / filter
+
+
+class FilterCb(CallbackData, prefix="flt"):
+    dir: str = ""
+    master: str = ""
+    done: bool = False

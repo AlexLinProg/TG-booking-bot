@@ -11,7 +11,7 @@ from aiogram.types import CallbackQuery, Message
 from bot import texts
 from bot.catalog import Catalog, Direction, FormField, Service
 from bot.config import Settings
-from bot.handlers.common import is_admin
+from bot.handlers.common import is_admin, reset_flow
 from bot.keyboards import booking as kb
 from bot.keyboards.callbacks import BackCb, DayCb, DirCb, MasterCb, SummaryCb, SvcCb, TimeCb
 from bot.keyboards.common import cancel_kb, main_menu, phone_kb
@@ -64,7 +64,7 @@ async def _edit(callback: CallbackQuery, text: str, markup=None) -> None:
 @router.message(F.text == texts.BTN_BOOK)
 @router.message(Command("book"))
 async def start_booking(message: Message, state: FSMContext, catalog: Catalog):
-    await state.clear()
+    await reset_flow(state)
     await state.set_state(BookingForm.choosing)
     if len(catalog.directions) == 1:
         direction = catalog.directions[0]
@@ -341,7 +341,7 @@ async def confirm_booking(callback: CallbackQuery, state: FSMContext, catalog: C
         return await _show_times(callback, state, catalog, svc,
                                  note="Пока вы заполняли анкету, это время успели занять. Выберите другое:")
 
-    await state.clear()
+    await reset_flow(state)
     card = texts.booking_card(booking, catalog, svc.tz)
     await _edit(callback, f"Заявка отправлена!\n\n{card}\n\n"
                           f"Администратор подтвердит запись, и я сразу напишу. Время за вами уже закреплено")
@@ -375,5 +375,5 @@ async def edit_form(callback: CallbackQuery, state: FSMContext):
 
 @router.callback_query(SummaryCb.filter(F.action == "cancel"))
 async def cancel_summary(callback: CallbackQuery, state: FSMContext):
-    await state.clear()
+    await reset_flow(state)
     await _edit(callback, "Хорошо, не записываю. Если передумаете, нажмите «Записаться»")

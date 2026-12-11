@@ -11,6 +11,17 @@ from bot.keyboards.common import main_menu
 
 router = Router(name="common")
 
+# ключи состояния, которые переживают сброс сценария (фильтр реестра у админа)
+KEEP_KEYS = ("f_dir", "f_master")
+
+
+async def reset_flow(state: FSMContext) -> None:
+    data = await state.get_data()
+    await state.clear()
+    keep = {k: data[k] for k in KEEP_KEYS if k in data}
+    if keep:
+        await state.set_data(keep)
+
 
 def is_admin(settings: Settings, user_id: int) -> bool:
     return user_id in settings.admin_ids
@@ -18,7 +29,7 @@ def is_admin(settings: Settings, user_id: int) -> bool:
 
 @router.message(CommandStart())
 async def cmd_start(message: Message, state: FSMContext, catalog: Catalog, settings: Settings):
-    await state.clear()
+    await reset_flow(state)
     await message.answer(
         f"Здравствуйте! Это бот записи «{catalog.business_name}».\n"
         "Здесь можно выбрать услугу, мастера и свободное время, посмотреть цены и контакты.",
@@ -28,7 +39,7 @@ async def cmd_start(message: Message, state: FSMContext, catalog: Catalog, setti
 @router.message(StateFilter("*"), F.text == texts.BTN_CANCEL)
 @router.message(StateFilter("*"), Command("cancel"))
 async def cancel_any(message: Message, state: FSMContext, settings: Settings):
-    await state.clear()
+    await reset_flow(state)
     await message.answer("Хорошо, отменил. Если что, я тут)",
                          reply_markup=main_menu(is_admin(settings, message.from_user.id)))
 

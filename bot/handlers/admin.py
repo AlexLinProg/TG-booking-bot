@@ -3,6 +3,7 @@ from html import escape
 
 from aiogram import Bot, F, Router
 from aiogram.filters import Command, Filter
+from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message, TelegramObject
 
 from bot import texts
@@ -10,7 +11,7 @@ from bot.catalog import Catalog
 from bot.config import Settings
 from bot.db import ACTIVE, Booking
 from bot.keyboards import admin as kb
-from bot.keyboards.callbacks import AdminCb, DecisionCb
+from bot.keyboards.callbacks import AdminCb, DecisionCb, FilterCb
 from bot.services import notify
 from bot.services.booking import BookingError, BookingService
 from bot.timeutil import fmt_day, from_db
@@ -28,18 +29,39 @@ class IsAdmin(Filter):
 router.message.filter(IsAdmin())
 router.callback_query.filter(IsAdmin())
 
-MENU_TEXT = "<b>Админка</b>\nЧто смотрим?"
+
+async def _filter(state: FSMContext) -> tuple[str | None, str | None]:
+    data = await state.get_data()
+    return data.get("f_dir") or None, data.get("f_master") or None
+
+
+def _filter_label(catalog: Catalog, dir_id: str | None, master_id: str | None) -> str:
+    if not dir_id:
+        return "все"
+    direction = catalog.direction(dir_id)
+    if not direction:
+        return "все"
+    master = direction.master(master_id) if master_id else None
+    return direction.title + (f" / {master.name}" if master else "")
+
+
+async def _menu(state: FSMContext, catalog: Catalog) -> tuple[str, object]:
+    dir_id, master_id = await _filter(state)
+    return "<b>Админка</b>\nЧто смотрим?", kb.admin_menu_kb(_filter_label(catalog, dir_id, master_id))
 
 
 @router.message(F.text == texts.BTN_ADMIN)
 @router.message(Command("admin"))
-async def admin_menu(message: Message):
-    await message.answer(MENU_TEXT, reply_markup=kb.admin_menu_kb())
+async def admin_menu(message: Message, state: FSMContext, catalog: Catalog):
+    text, markup = await _menu(state, catalog)
+    await message.answer(text, reply_markup=markup)
 
 
 @router.callback_query(AdminCb.filter(F.view == "menu"))
-async def admin_menu_cb(callback: CallbackQuery):
-    await callback.message.edit_text(MENU_TEXT, reply_markup=kb.admin_menu_kb())
+async def admin_menu_cb(callback: CallbackQuery, state: FSMContext, catalog: Catalog):
+    await state.set_state(None)
+    text, markup = await _menu(state, catalog)
+    await callback.message.edit_text(text, reply_markup=markup)
     await callback.answer()
 
 
@@ -71,7 +93,8 @@ def registry_text(bookings: list[Booking], catalog: Catalog, tz, title: str) -> 
 
 
 @router.callback_query(AdminCb.filter(F.view.in_({"today", "tomorrow", "week"})))
-async def admin_registry(callback: CallbackQuery, callback_data: AdminCb, catalog: Catalog, svc: BookingService):
+async def admin_registry(callback: CallbackQuery, callback_data: AdminCb, state: FSMContext,
+                         catalog: Catalog, svc: BookingService):
     today_start, _ = svc.day_range(svc.now().date())
     ranges = {
         "today": ("Сегодня", today_start, today_start + timedelta(days=1)),
@@ -79,15 +102,20 @@ async def admin_registry(callback: CallbackQuery, callback_data: AdminCb, catalo
         "week": ("Ближайшие 7 дней", today_start, today_start + timedelta(days=7)),
     }
     title, start, end = ranges[callback_data.view]
-    bookings = await svc.list_bookings(start, end, statuses=ACTIVE)
+    dir_id, master_id = await _filter(state)
+    bookings = await svc.list_bookings(start, end, dir_id, master_id, ACTIVE)
+    label = _filter_label(catalog, dir_id, master_id)
+    if label != "все":
+        title += f" ({escape(label)})"
     await callback.message.edit_text(registry_text(bookings, catalog, svc.tz, title),
                                      reply_markup=kb.back_to_menu_kb())
     await callback.answer()
 
 
 @router.callback_query(AdminCb.filter(F.view == "pending"))
-async def admin_pending(callback: CallbackQuery, catalog: Catalog, svc: BookingService):
-    bookings = await svc.pending()
+async def admin_pending(callback: CallbackQuery, state: FSMContext, catalog: Catalog, svc: BookingService):
+    dir_id, master_id = await _filter(state)
+    bookings = await svc.pending(dir_id, master_id)
     if not bookings:
         return await callback.answer("Ожидающих подтверждения нет", show_alert=True)
     await callback.answer()
@@ -125,3 +153,25 @@ async def admin_decision(callback: CallbackQuery, callback_data: DecisionCb, svc
         await notify.send_safe(bot, booking.user_id, text)
     # обновляем карточку у всех админов, чтобы было видно, кто и что нажал
     await notify.refresh_admin_messages(bot, svc, booking)
+
+
+# --- фильтр ------------------------------------------------------------------------------
+
+@router.callback_query(AdminCb.filter(F.view == "filter"))
+async def admin_filter(callback: CallbackQuery, catalog: Catalog):
+    await callback.message.edit_text("Фильтр реестра: какое направление?", reply_markup=kb.filter_dirs_kb(catalog))
+    await callback.answer()
+
+
+@router.callback_query(FilterCb.filter())
+async def admin_filter_pick(callback: CallbackQuery, callback_data: FilterCb, state: FSMContext, catalog: Catalog):
+    direction = catalog.direction(callback_data.dir) if callback_data.dir else None
+    if not callback_data.done and direction:
+        await callback.message.edit_text(f"{escape(direction.title)}: какой мастер?",
+                                         reply_markup=kb.filter_masters_kb(direction))
+        return await callback.answer()
+    await state.update_data(f_dir=direction.id if direction else None,
+                            f_master=callback_data.master or None)
+    text, markup = await _menu(state, catalog)
+    await callback.message.edit_text(text, reply_markup=markup)
+    await callback.answer("Фильтр применён")

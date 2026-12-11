@@ -31,6 +31,11 @@ class SummaryCb(CallbackData, prefix="sum"):
     action: str  # ok / edit / cancel / time / form / show
 
 
+class MyCb(CallbackData, prefix="my"):
+    action: str  # list / open / cancel / cancel_yes
+    id: int = 0
+
+
 class DecisionCb(CallbackData, prefix="dec"):
     action: str  # ok / no
     id: int

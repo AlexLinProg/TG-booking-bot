@@ -121,6 +121,7 @@ class Direction(BaseModel):
 class Rules(BaseModel):
     slot_step: int = 30
     days_ahead: int = 14
+    change_hours: int = 3
 
     @field_validator("slot_step")
     @classmethod

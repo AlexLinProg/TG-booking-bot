@@ -20,6 +20,10 @@ class SlotTaken(BookingError):
     pass
 
 
+class TooLate(BookingError):
+    pass
+
+
 class NotFound(BookingError):
     pass
 
@@ -151,6 +155,25 @@ class BookingService:
             await self._lock(session, booking)
         return booking
 
+    def can_change(self, booking: Booking) -> bool:
+        limit = timedelta(hours=self.catalog.rules.change_hours)
+        return booking.is_active and from_db(booking.start_at, self.tz) - self.now() >= limit
+
+    async def _own_booking(self, session: AsyncSession, booking_id: int, user_id: int) -> Booking:
+        booking = await session.get(Booking, booking_id)
+        if not booking or booking.user_id != user_id:
+            raise NotFound("запись не найдена")
+        return booking
+
+    async def cancel(self, booking_id: int, user_id: int) -> Booking:
+        async with self.sm() as session, session.begin():
+            booking = await self._own_booking(session, booking_id, user_id)
+            if not self.can_change(booking):
+                raise TooLate("отменить уже нельзя")
+            booking.status = Status.CANCELLED
+            await self._unlock(session, booking.id)
+        return booking
+
     async def decide(self, booking_id: int, admin_id: int, admin_name: str, confirm: bool) -> tuple[Booking, bool]:
         """Возвращает (запись, изменилась ли). Второе нажатие у другого админа ничего не меняет."""
         new_status = Status.CONFIRMED if confirm else Status.REJECTED
@@ -171,6 +194,12 @@ class BookingService:
     async def get(self, booking_id: int) -> Booking | None:
         async with self.sm() as session:
             return await session.get(Booking, booking_id)
+
+    async def user_upcoming(self, user_id: int) -> list[Booking]:
+        async with self.sm() as session:
+            q = (select(Booking).where(Booking.user_id == user_id, Booking.status.in_(ACTIVE),
+                                       Booking.end_at > utcnow()).order_by(Booking.start_at))
+            return list((await session.scalars(q)).all())
 
     async def list_bookings(self, start: datetime, end: datetime, direction_id: str | None = None,
                             master_id: str | None = None, statuses=None) -> list[Booking]:

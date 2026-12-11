@@ -8,7 +8,7 @@ from aiogram.enums import ParseMode
 from bot.catalog import load_catalog
 from bot.config import Settings
 from bot.db import init_db, make_engine, make_sessionmaker
-from bot.handlers import admin, booking, common
+from bot.handlers import admin, booking, common, my
 from bot.services.booking import BookingService
 
 log = logging.getLogger("bot")
@@ -25,7 +25,7 @@ async def run(settings: Settings) -> None:
     dp["settings"] = settings
     dp["catalog"] = catalog
     dp["svc"] = BookingService(make_sessionmaker(engine), catalog, settings.tz)
-    dp.include_routers(common.router, admin.router, booking.router)
+    dp.include_routers(common.router, admin.router, booking.router, my.router)
     try:
         log.info("бот запущен")
         await dp.start_polling(bot)

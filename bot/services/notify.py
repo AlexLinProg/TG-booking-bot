@@ -41,3 +41,8 @@ async def refresh_admin_messages(bot: Bot, svc: BookingService, booking: Booking
                 log.warning("не смог обновить сообщение %s у %s: %s", m.message_id, m.chat_id, e)
         except TelegramAPIError as e:
             log.warning("не смог обновить сообщение %s у %s: %s", m.message_id, m.chat_id, e)
+
+
+async def notify_admins(bot: Bot, admin_ids: set[int], text: str) -> None:
+    for admin_id in admin_ids:
+        await send_safe(bot, admin_id, text)

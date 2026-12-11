@@ -145,7 +145,7 @@ async def admin_decision(callback: CallbackQuery, callback_data: DecisionCb, svc
         await callback.answer("Подтверждено" if confirm else "Отклонено")
         card = texts.booking_card(booking, svc.catalog, svc.tz)
         if confirm:
-            text = f"Ваша запись подтверждена ✅\n\n{card}"
+            text = f"Ваша запись подтверждена ✅\n\n{card}\n\nНапомню за сутки и за 2 часа"
         else:
             direction = svc.catalog.direction(booking.direction_id)
             phone = f" или позвоните: {escape(direction.phone)}" if direction and direction.phone else ""

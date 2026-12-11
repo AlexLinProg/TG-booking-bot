@@ -154,7 +154,7 @@ class BookingService:
                 user_id=user_id, username=username, direction_id=direction.id, service_id=service.id,
                 master_id=master.id, start_at=to_db(start), end_at=to_db(end), price=service.price,
                 status=Status.PENDING, client_name=client_name, phone=phone, comment=comment,
-                extra=extra or {})
+                extra=extra or {}, booked_at=utcnow())
             session.add(booking)
             await session.flush()
             await self._lock(session, booking)
@@ -198,8 +198,10 @@ class BookingService:
             await self._unlock(session, booking.id)
             booking.moved_from = booking.start_at
             booking.start_at, booking.end_at = to_db(new_start), to_db(new_end)
+            booking.booked_at = utcnow()
             booking.status = Status.PENDING
             booking.decided_by = booking.decided_by_name = None
+            booking.reminded_day = booking.reminded_soon = False
             await session.flush()
             await self._lock(session, booking)
         return booking

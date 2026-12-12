@@ -42,7 +42,7 @@ class DecisionCb(CallbackData, prefix="dec"):
 
 
 class AdminCb(CallbackData, prefix="adm"):
-    view: str  # menu / today / tomorrow / week / pending / filter / close
+    view: str  # menu / today / tomorrow / week / pending / filter / close / export
 
 
 class FilterCb(CallbackData, prefix="flt"):
@@ -55,3 +55,7 @@ class CloseCb(CallbackData, prefix="cls"):
     master: str = ""
     d: str = ""
     t: str = ""  # HHMM, "close" / "open" для всего дня
+
+
+class ExportCb(CallbackData, prefix="exp"):
+    period: str

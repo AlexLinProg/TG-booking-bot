@@ -1,19 +1,22 @@
+import re
 from datetime import date, datetime, timedelta
 from html import escape
 
 from aiogram import Bot, F, Router
 from aiogram.filters import Command, Filter
 from aiogram.fsm.context import FSMContext
-from aiogram.types import CallbackQuery, Message, TelegramObject
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.types import BufferedInputFile, CallbackQuery, Message, TelegramObject
 
 from bot import texts
 from bot.catalog import Catalog
 from bot.config import Settings
 from bot.db import ACTIVE, Booking
 from bot.keyboards import admin as kb
-from bot.keyboards.callbacks import AdminCb, CloseCb, DecisionCb, FilterCb
+from bot.keyboards.callbacks import AdminCb, CloseCb, DecisionCb, ExportCb, FilterCb
 from bot.services import notify
 from bot.services.booking import BookingError, BookingService
+from bot.services.export import build_xlsx
 from bot.services.slots import booking_days
 from bot.timeutil import fmt_day, from_db
 
@@ -29,6 +32,10 @@ class IsAdmin(Filter):
 
 router.message.filter(IsAdmin())
 router.callback_query.filter(IsAdmin())
+
+
+class AdminForm(StatesGroup):
+    export_period = State()
 
 
 async def _filter(state: FSMContext) -> tuple[str | None, str | None]:
@@ -89,7 +96,7 @@ def registry_text(bookings: list[Booking], catalog: Catalog, tz, title: str) -> 
             current_day = day
         lines.append(_line(b, catalog, tz))
     if len(bookings) > MAX_LINES:
-        lines.append(f"\n...и ещё {len(bookings) - MAX_LINES}")
+        lines.append(f"\n...и ещё {len(bookings) - MAX_LINES}, полный список в выгрузке Excel")
     return "\n".join(lines)
 
 
@@ -225,3 +232,81 @@ async def admin_close_pick(callback: CallbackQuery, callback_data: CloseCb, svc:
     else:
         await callback.answer()
     await _render_grid(callback, svc, master.id, day)
+
+
+# --- выгрузка ----------------------------------------------------------------------------
+
+def _month_start(d: date) -> date:
+    return d.replace(day=1)
+
+
+def period_bounds(period: str, today: date) -> tuple[date, date]:
+    """Период как [начало, конец), конец не включается."""
+    if period == "today":
+        return today, today + timedelta(days=1)
+    if period == "week":
+        return today, today + timedelta(days=7)
+    if period == "month":
+        start = _month_start(today)
+        return start, _month_start(start + timedelta(days=32))
+    if period == "prev_month":
+        end = _month_start(today)
+        return _month_start(end - timedelta(days=1)), end
+    raise ValueError(period)
+
+
+def parse_period(text: str) -> tuple[date, date] | None:
+    m = re.fullmatch(r"\s*(\d{1,2}\.\d{1,2}\.\d{4})\s*[-–]\s*(\d{1,2}\.\d{1,2}\.\d{4})\s*", text or "")
+    if not m:
+        return None
+    try:
+        start, end = (datetime.strptime(x, "%d.%m.%Y").date() for x in m.groups())
+    except ValueError:
+        return None
+    if end < start:
+        return None
+    return start, end + timedelta(days=1)
+
+
+async def _send_export(message: Message, state: FSMContext, svc: BookingService, start: date, end: date):
+    dir_id, master_id = await _filter(state)
+    s, e = svc.day_range(start)[0], svc.day_range(end)[0]
+    bookings = await svc.list_bookings(s, e, dir_id, master_id)
+    data = build_xlsx(bookings, svc.catalog, svc.tz)
+    last = end - timedelta(days=1)
+    name = f"bookings_{start:%Y%m%d}-{last:%Y%m%d}.xlsx"
+    caption = f"Записи с {start:%d.%m.%Y} по {last:%d.%m.%Y}: {len(bookings)}"
+    label = _filter_label(svc.catalog, dir_id, master_id)
+    if label != "все":
+        caption += f"\nФильтр: {escape(label)}"
+    await message.answer_document(BufferedInputFile(data, filename=name), caption=caption)
+
+
+@router.callback_query(AdminCb.filter(F.view == "export"))
+async def admin_export(callback: CallbackQuery):
+    await callback.message.edit_text("Выгрузка в Excel: за какой период?", reply_markup=kb.export_kb())
+    await callback.answer()
+
+
+@router.callback_query(ExportCb.filter())
+async def admin_export_pick(callback: CallbackQuery, callback_data: ExportCb, state: FSMContext,
+                            svc: BookingService):
+    if callback_data.period == "custom":
+        await state.set_state(AdminForm.export_period)
+        await callback.message.answer("Пришлите период в виде 01.11.2026-30.11.2026")
+        return await callback.answer()
+    start, end = period_bounds(callback_data.period, svc.now().date())
+    await callback.answer("Готовлю файл...")
+    await _send_export(callback.message, state, svc, start, end)
+
+
+@router.message(AdminForm.export_period, F.text)
+async def admin_export_custom(message: Message, state: FSMContext, svc: BookingService):
+    period = parse_period(message.text)
+    if not period:
+        return await message.answer("Не понял период. Нужно так: 01.11.2026-30.11.2026")
+    if (period[1] - period[0]).days > 366:
+        return await message.answer("Давайте не больше года за раз")
+    await state.set_state(None)
+    await _send_export(message, state, svc, *period)
+

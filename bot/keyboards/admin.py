@@ -4,7 +4,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from bot.catalog import Catalog, Direction
-from bot.keyboards.callbacks import NOOP, AdminCb, CloseCb, DecisionCb, FilterCb
+from bot.keyboards.callbacks import NOOP, AdminCb, CloseCb, DecisionCb, ExportCb, FilterCb
 from bot.timeutil import fmt_day
 
 
@@ -24,7 +24,8 @@ def admin_menu_kb(filter_label: str) -> InlineKeyboardMarkup:
     b.button(text="⏳ Ожидают подтверждения", callback_data=AdminCb(view="pending"))
     b.button(text=f"Фильтр: {filter_label}", callback_data=AdminCb(view="filter"))
     b.button(text="🔒 Закрыть / открыть время", callback_data=AdminCb(view="close"))
-    b.adjust(3, 1, 1, 1)
+    b.button(text="📊 Выгрузка в Excel", callback_data=AdminCb(view="export"))
+    b.adjust(3, 1, 1, 1, 1)
     return b.as_markup()
 
 
@@ -90,4 +91,16 @@ def close_grid_kb(master_id: str, day: date, grid: list[tuple[datetime, str]]) -
           InlineKeyboardButton(text="🔓 Открыть весь день",
                                callback_data=CloseCb(master=master_id, d=d, t="open").pack()))
     b.row(InlineKeyboardButton(text="« Дни", callback_data=CloseCb(master=master_id).pack()))
+    return b.as_markup()
+
+
+def export_kb() -> InlineKeyboardMarkup:
+    b = InlineKeyboardBuilder()
+    b.button(text="Сегодня", callback_data=ExportCb(period="today"))
+    b.button(text="Ближайшие 7 дней", callback_data=ExportCb(period="week"))
+    b.button(text="Этот месяц", callback_data=ExportCb(period="month"))
+    b.button(text="Прошлый месяц", callback_data=ExportCb(period="prev_month"))
+    b.button(text="Свой период", callback_data=ExportCb(period="custom"))
+    b.adjust(2, 2, 1)
+    b.row(InlineKeyboardButton(text="« Админка", callback_data=AdminCb(view="menu").pack()))
     return b.as_markup()

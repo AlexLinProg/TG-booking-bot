@@ -42,7 +42,7 @@ async def run(settings: Settings) -> None:
     dp["settings"] = settings
     dp["catalog"] = catalog
     dp["svc"] = svc
-    dp.include_routers(common.router, admin.router, booking.router, my.router)
+    dp.include_routers(common.router, admin.router, booking.router, my.router, common.fallback_router)
 
     reminders = asyncio.create_task(reminder_loop(bot, sessionmaker, catalog, settings.tz))
     try:

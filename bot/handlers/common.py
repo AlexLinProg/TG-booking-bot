@@ -10,6 +10,7 @@ from bot.keyboards.callbacks import NOOP
 from bot.keyboards.common import main_menu
 
 router = Router(name="common")
+fallback_router = Router(name="fallback")
 
 # ключи состояния, которые переживают сброс сценария (фильтр реестра у админа)
 KEEP_KEYS = ("f_dir", "f_master")
@@ -36,6 +37,19 @@ async def cmd_start(message: Message, state: FSMContext, catalog: Catalog, setti
         reply_markup=main_menu(is_admin(settings, message.from_user.id)))
 
 
+@router.message(Command("help"))
+async def cmd_help(message: Message, settings: Settings):
+    text = ("Как записаться:\n"
+            "1. «Записаться» и выбрать направление, услугу и мастера\n"
+            "2. выбрать день и свободное время (✖ значит занято)\n"
+            "3. заполнить короткую анкету и подтвердить\n\n"
+            "После этого администратор подтвердит запись, бот пришлёт ответ и напомнит заранее. "
+            "Отменить или перенести можно в «Мои записи».")
+    if is_admin(settings, message.from_user.id):
+        text += "\n\nДля админа: /admin или кнопка «Админка»."
+    await message.answer(text)
+
+
 @router.message(StateFilter("*"), F.text == texts.BTN_CANCEL)
 @router.message(StateFilter("*"), Command("cancel"))
 async def cancel_any(message: Message, state: FSMContext, settings: Settings):
@@ -60,3 +74,14 @@ async def show_about(message: Message, catalog: Catalog):
 @router.callback_query(F.data == NOOP)
 async def noop(callback: CallbackQuery):
     await callback.answer("Это время недоступно, выберите другое")
+
+
+@fallback_router.message(StateFilter(None))
+async def unknown(message: Message, settings: Settings):
+    await message.answer("Не совсем понял. Выберите действие в меню ниже",
+                         reply_markup=main_menu(is_admin(settings, message.from_user.id)))
+
+
+@fallback_router.callback_query()
+async def stale_callback(callback: CallbackQuery):
+    await callback.answer("Кнопка устарела, начните заново из меню", show_alert=True)

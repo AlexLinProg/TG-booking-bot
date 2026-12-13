@@ -11,6 +11,7 @@ from aiogram.types import CallbackQuery, Message
 from bot import texts
 from bot.catalog import Catalog, Direction, FormField, Service
 from bot.config import Settings
+from bot.db import Status
 from bot.handlers.common import is_admin, reset_flow
 from bot.keyboards import booking as kb
 from bot.keyboards.callbacks import BackCb, DayCb, DirCb, MasterCb, SummaryCb, SvcCb, TimeCb
@@ -359,9 +360,13 @@ async def confirm_booking(callback: CallbackQuery, state: FSMContext, catalog: C
 
     await reset_flow(state)
     card = texts.booking_card(booking, catalog, svc.tz)
-    await _edit(callback, f"Заявка отправлена!\n\n{card}\n\n"
-                          f"Администратор подтвердит запись, и я сразу напишу. Время за вами уже закреплено")
+    if booking.status == Status.CONFIRMED:
+        await _edit(callback, f"Готово, вы записаны!\n\n{card}\n\nНапомню за сутки и за 2 часа")
+    else:
+        await _edit(callback, f"Заявка отправлена!\n\n{card}\n\n"
+                              f"Администратор подтвердит запись, и я сразу напишу. Время за вами уже закреплено")
     await notify.announce_booking(bot, svc, settings.admin_ids, booking)
+
 
 
 @router.callback_query(BookingForm.confirm, SummaryCb.filter(F.action == "move"))
@@ -386,7 +391,8 @@ async def confirm_move(callback: CallbackQuery, state: FSMContext, catalog: Cata
 
     await reset_flow(state)
     card = texts.booking_card(booking, catalog, svc.tz)
-    await _edit(callback, f"Перенёс!\n\n{card}\n\nНовое время ждёт подтверждения администратора")
+    tail = "" if booking.status == Status.CONFIRMED else "\n\nНовое время ждёт подтверждения администратора"
+    await _edit(callback, f"Перенёс!\n\n{card}{tail}")
     await notify.announce_booking(bot, svc, settings.admin_ids, booking)
 
 

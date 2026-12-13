@@ -100,6 +100,7 @@ class Master(BaseModel):
 class Direction(BaseModel):
     id: str
     title: str
+    auto_confirm: bool = False
     address: str = ""
     phone: str = ""
     map_url: str = ""

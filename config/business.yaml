@@ -11,6 +11,7 @@ rules:
 directions:
   - id: barber
     title: Барбершоп
+    auto_confirm: false
     address: ул. Примерная, 12
     phone: +7 (XXX) XXX-XX-XX
     map_url: https://yandex.ru/maps/?text=ул.%20Примерная%2012
@@ -94,3 +95,20 @@ directions:
         schedule: {mon: off, tue: off, wed: "10:00-20:00", thu: "10:00-20:00",
                    fri: "10:00-20:00", sat: "10:00-18:00", sun: "10:00-16:00"}
         break: "14:00-15:00"
+
+  - id: consult
+    title: Онлайн-консультации
+    address: онлайн, ссылку на звонок пришлём после подтверждения
+    phone: +7 (XXX) XXX-XX-XX
+    about: Короткие созвоны со специалистом по уходу за волосами и кожей.
+    # auto_confirm: true  # если не нужно подтверждение админом
+    services:
+      - {id: call30, title: Консультация 30 минут, price: 1000, duration: 30}
+      - {id: call60, title: "Подбор ухода, 60 минут", price: 1800, duration: 60}
+    masters:
+      - id: consult_olga
+        name: Ольга
+        schedule: {mon: "10:00-14:00", wed: "10:00-14:00", fri: "10:00-14:00"}
+      - id: consult_viktor
+        name: Виктор
+        schedule: {tue: "18:00-21:00", thu: "18:00-21:00", sat: "12:00-15:00"}

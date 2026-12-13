@@ -18,6 +18,7 @@ from bot.keyboards.callbacks import BackCb, DayCb, DirCb, MasterCb, SummaryCb, S
 from bot.keyboards.common import cancel_kb, main_menu, phone_kb
 from bot.services import notify
 from bot.services.booking import BookingError, BookingService, SlotTaken, TooLate
+from bot.services.payments import get_provider
 from bot.services.validation import normalize_phone, validate_field, validate_name
 from bot.timeutil import fmt_day, fmt_dt
 
@@ -367,6 +368,14 @@ async def confirm_booking(callback: CallbackQuery, state: FSMContext, catalog: C
                               f"Администратор подтвердит запись, и я сразу напишу. Время за вами уже закреплено")
     await notify.announce_booking(bot, svc, settings.admin_ids, booking)
 
+    provider = get_provider(settings.payments_enabled)
+    if provider:
+        # место под онлайн-оплату, сейчас PAYMENTS_ENABLED=false и сюда не заходим
+        try:
+            invoice = await provider.create_invoice(booking.id, booking.price, service.title)
+            await callback.message.answer(f"Оплатить онлайн: {invoice.url}")
+        except NotImplementedError:
+            log.warning("оплата включена, но не подключена, запись %s без оплаты", booking.id)
 
 
 @router.callback_query(BookingForm.confirm, SummaryCb.filter(F.action == "move"))

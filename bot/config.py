@@ -13,6 +13,7 @@ class Settings(BaseSettings):
     tz_name: str = Field("Europe/Moscow", alias="TZ")
     database_url: str = "sqlite+aiosqlite:///data/bot.db"
     catalog_path: str = "config/business.yaml"
+    payments_enabled: bool = False
     log_level: str = "INFO"
 
     @property

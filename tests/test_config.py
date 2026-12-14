@@ -50,3 +50,8 @@ def test_catalog_errors():
     with pytest.raises(ValueError, match="дважды"):
         Catalog.model_validate(dup)
 
+
+def test_dispatcher_builds(catalog):
+    from bot.app import build_dispatcher
+    dp = build_dispatcher(settings(bot_token="123:abc", ADMIN_IDS="1"), catalog, svc=None)
+    assert dp["catalog"] is catalog

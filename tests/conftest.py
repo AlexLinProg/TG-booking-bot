@@ -57,3 +57,11 @@ async def svc(tmp_path, catalog):
     yield service
     await engine.dispose()
 
+
+@pytest.fixture(autouse=True)
+def detach_routers():
+    # роутеры модульные и цепляются к диспетчеру один раз, в тестах диспетчер создаётся заново
+    yield
+    from bot.handlers import admin, booking, common, my
+    for r in (common.router, admin.router, booking.router, my.router, common.fallback_router):
+        r._parent_router = None

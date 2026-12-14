@@ -3,17 +3,17 @@ import contextlib
 import logging
 import sys
 
-from aiogram import Bot, Dispatcher
+from aiogram import Bot
 from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramUnauthorizedError
 from aiogram.utils.token import TokenValidationError
 from pydantic import ValidationError
 
+from bot.app import build_dispatcher
 from bot.catalog import load_catalog
 from bot.config import ConfigError, Settings, check_settings
 from bot.db import init_db, make_engine, make_sessionmaker
-from bot.handlers import admin, booking, common, my
 from bot.services.booking import BookingService
 from bot.services.reminders import reminder_loop
 
@@ -37,12 +37,7 @@ async def run(settings: Settings) -> None:
     await init_db(engine)
     sessionmaker = make_sessionmaker(engine)
     svc = BookingService(sessionmaker, catalog, settings.tz)
-    dp = Dispatcher()
-    # эти объекты aiogram сам подставит в хендлеры по имени аргумента
-    dp["settings"] = settings
-    dp["catalog"] = catalog
-    dp["svc"] = svc
-    dp.include_routers(common.router, admin.router, booking.router, my.router, common.fallback_router)
+    dp = build_dispatcher(settings, catalog, svc)
 
     reminders = asyncio.create_task(reminder_loop(bot, sessionmaker, catalog, settings.tz))
     try:

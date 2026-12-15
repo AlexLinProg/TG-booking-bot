@@ -22,7 +22,7 @@ def test_phone_foreign():
     assert normalize_phone("+380501234567") == "+380501234567"
 
 
-@pytest.mark.parametrize("raw", ["", "123", "привет", "+7 999 12", "8999123456789012",
+@pytest.mark.parametrize("raw", ["", "123", "привет", "+7 999 12", "8999123456789012", "+89991234567",
                                  "1234567890", "phone: 8" + NUM])
 def test_phone_bad(raw):
     assert normalize_phone(raw) is None

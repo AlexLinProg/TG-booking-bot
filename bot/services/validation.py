@@ -18,6 +18,8 @@ def normalize_phone(raw: str) -> str | None:
         return "+7" + digits[1:]
     if len(digits) == 10 and digits[0] == "9" and not plus:
         return "+7" + digits
+    if plus and digits[0] == "8" and len(digits) == 11:
+        return None  # частая опечатка: +8 вместо +7 или 8, лучше переспросить
     if plus and 10 <= len(digits) <= 15:
         return "+" + digits
     return None
